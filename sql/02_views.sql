@@ -146,3 +146,25 @@ SELECT * EXCLUDE (raw_source_row)
 FROM guidance_values
 WHERE raw_rate_value IS NOT NULL
   AND land_category NOT IN ('APARTMENT_SBUA', 'VILLA_PLOT');
+
+-- Legal checks each land category needs, from CLAUDE.md. check_name is a column of
+-- parcel_legal_checks. The threshold is met only when every one of them is TRUE.
+CREATE OR REPLACE VIEW v_legal_requirements AS
+SELECT * FROM (VALUES
+    ('AGRICULTURAL', 1, 'rtc_pahani_verified',         'Bhoomi RTC (Pahani)'),
+    ('AGRICULTURAL', 2, 'mr_mutation_verified',        'Mutation Register'),
+    ('AGRICULTURAL', 3, 'ptcl_scst_clear',             'PTCL / SC-ST grant clear'),
+    ('AGRICULTURAL', 4, 'sketch_11e_phodi_verified',   '11E / Phodi / Akarbandh sketch'),
+    ('AGRICULTURAL', 5, 'ec_post2004_clear',           'EC clear since Apr 2004'),
+    ('DC_CONVERTED', 1, 'sec95_conversion_verified',   'Section 95 conversion order'),
+    ('DC_CONVERTED', 2, 'alienation_sketch_verified',  'Alienation sketch'),
+    ('DC_CONVERTED', 3, 'masterplan_zone_clear',       'Master-plan zone match'),
+    ('DC_CONVERTED', 4, 'ec_post2004_clear',           'EC clear since Apr 2004'),
+    ('GP_ESWATHU',   1, 'eswathu_form9_11b_verified',  'e-Swathu Form 9 and Form 11B'),
+    ('GP_ESWATHU',   2, 'authority_sanction_verified', 'Planning-authority check (not an unapproved revenue layout)'),
+    ('GP_ESWATHU',   3, 'ec_post2004_clear',           'EC clear since Apr 2004'),
+    ('RERA_PLOTTED', 1, 'rera_verified',               'K-RERA registration and phase'),
+    ('RERA_PLOTTED', 2, 'authority_sanction_verified', 'Layout sanction (HPA / STRR_LPA / BMRDA / DTCP / MUDA_MANDYA)'),
+    ('RERA_PLOTTED', 3, 'ec_post2004_clear',           'EC and release certificate clear'),
+    ('RERA_PLOTTED', 4, 'mca_spv_checked',             'Promoter MCA21 SPV and director check')
+) t (land_category, step, check_name, label);

@@ -202,8 +202,11 @@ WITH r AS (
     FROM best
 )
 SELECT
-    location_id, hobli, village_canonical, raw_serial_no, layout_name, land_categories, site_rate_sqft,
+    location_id, hobli, village_canonical, raw_serial_no, layout_name,
+    array_to_string(land_categories, '+')                              AS gv_land_category,
+    site_rate_sqft,
     rera_id, project_name, promoter_name, project_type,
+    is_plotted                                                         AS rera_is_plotted,
     match_method, match_score, candidates,
     len(review_reasons) > 0                                            AS needs_manual_review,
     array_to_string(review_reasons, ';')                               AS review_reason,
@@ -217,6 +220,16 @@ SELECT
     revised_completion_date < raw_source_date                          AS latest_date_passed,
     raw_source_date
 FROM reasons;
+
+-- Land only: drops gazette rows that price just an apartment, and K-RERA projects that are not
+-- plotted. Mixed Development stays in, marked by rera_land_basis, because part of it may be flats.
+CREATE OR REPLACE VIEW v_hoskote_plotted_rera_match AS
+SELECT
+    *,
+    CASE WHEN rera_is_plotted THEN 'PLOTTED' ELSE 'MIXED_CHECK_PLOT_SHARE' END AS rera_land_basis
+FROM v_hoskote_layout_rera_match
+WHERE gv_land_category <> 'APARTMENT_SBUA'
+  AND (rera_is_plotted OR project_type ILIKE 'mixed%');
 
 -- Mandya municipal wards, including an empty row for Ward 8.
 CREATE OR REPLACE VIEW v_mandya_ward_summary AS

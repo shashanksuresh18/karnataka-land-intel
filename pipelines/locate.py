@@ -9,6 +9,12 @@ def key(text: str | None) -> str:
     return re.sub(r"[^a-z0-9]", "", (text or "").lower())
 
 
+def parcel_key(text: str | None) -> str:
+    """Comparable survey number, PID or project name. Keeps / and - in numbers: 25/3 is not 253."""
+    text = re.sub(r"^\s*(sy|survey)\b\.?\s*(no\b\.?)?\s*", "", (text or "").lower())
+    return re.sub(r"[^a-z0-9/-]", "", text) if text[:1].isdigit() else key(text)
+
+
 def _same_hobli(asked: str, actual: str) -> bool:
     return key(asked) in (key(actual), key(actual.split("(")[0]))
 

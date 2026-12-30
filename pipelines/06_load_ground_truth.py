@@ -7,7 +7,7 @@ from datetime import date
 import pyarrow as pa
 
 from landdb import ROOT, connect
-from locate import TALUK_ALIASES, key, resolve
+from locate import TALUK_ALIASES, key, parcel_key, resolve
 
 DIR = ROOT / "data" / "ground_truth"
 
@@ -17,6 +17,7 @@ SQFT_PER_ACRE = 43560.0
 CATEGORIES = {"AGRICULTURAL", "DC_CONVERTED", "GP_ESWATHU", "RERA_PLOTTED"}
 STATUSES = {"ANNOUNCED", "APPROVED", "FUNDED_ACQUIRED", "UNDER_CONSTRUCTION", "COMPLETED"}
 MIN_FOR_OUTLIERS = 5
+YES_NO = {"TRUE": True, "YES": True, "FALSE": False, "NO": False}
 
 
 def number(text: str | None, field: str) -> float | None:
@@ -113,12 +114,33 @@ def registered(con, r: dict) -> dict:
         "declared_value_inr": price, "source_doc": r["source_doc"], "notes": r["notes"]}
 
 
+def legal(con, r: dict) -> dict:
+    """Score = share of the category's required checks that are TRUE. The threshold needs all of them."""
+    category = one_of(r["land_category"], CATEGORIES, "land_category")
+    if not parcel_key(r["survey_or_project"]):
+        raise ValueError("survey_or_project: empty, and a check belongs to one parcel")
+    checked = day(r["checked_date"], "checked_date")
+    if checked is None or checked > date.today():
+        raise ValueError("checked_date: empty or in the future")
+    names = [c for (c,) in con.execute("SELECT DISTINCT check_name FROM v_legal_requirements").fetchall()]
+    checks = {c: r[c] and YES_NO[one_of(r[c].upper(), YES_NO, c)] for c in names}
+    needed = con.execute("SELECT check_name, label FROM v_legal_requirements WHERE land_category = ? ORDER BY step",
+                         [category]).fetchall()
+    missing = [label + (" (FAILED)" if checks[c] is False else "") for c, label in needed if not checks[c]]
+    return checks | place(con, r) | {
+        "survey_or_project": r["survey_or_project"], "land_category": category, "checked_date": checked,
+        "legal_readiness_score": 100 * (len(needed) - len(missing)) / len(needed),
+        "meets_category_threshold": not missing, "missing_checks": "; ".join(missing) or None,
+        "source_docs": r["source_docs"], "notes": r["notes"]}
+
+
 # template stem: (table, id column, price column for outliers, row builder)
 KINDS = {
     "asking_prices": ("asking_prices", "listing_id", "price_per_sqft", asking),
     "ground_truth_notes": ("ground_truth_notes", "note_id", "quoted_price_per_sqft", quote),
     "infra_catalysts": ("infra_catalysts", "catalyst_id", None, catalyst),
     "registered_txns_manual": ("registered_transactions", "txn_id", "price_per_sqft", registered),
+    "parcel_legal_checks": ("parcel_legal_checks", "check_id", None, legal),
 }
 
 
@@ -196,10 +218,12 @@ def main() -> None:
     for line in problems:
         print(line)
     for kind, (table, _, price_col, _) in KINDS.items():
-        located = "count(location_id)" if price_col else "NULL"
+        has_place = kind != "infra_catalysts"
+        located = "count(location_id)" if has_place else "NULL"
         outliers = "count(*) FILTER (is_outlier)" if price_col else "NULL"
         n, loc, out = con.execute(f"SELECT count(*), {located}, {outliers} FROM {table}").fetchall()[0]
-        print(f"{table}: {n} rows" + (f", {loc} with a location, {out} outliers" if price_col else ""))
+        print(f"{table}: {n} rows" + (f", {loc} with a location" if has_place else "")
+              + (f", {out} outliers" if price_col else ""))
     con.close()
 
 

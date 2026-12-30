@@ -15,6 +15,32 @@ The database mirrors these files: edit or delete a CSV row and re-run, and the d
 | `ground_truth_notes` | `ground_truth_notes` | Broker quotes and site visits |
 | `infra_catalysts` | `infra_catalysts` | Roads, industrial areas and other projects |
 | `registered_txns_manual` | `registered_transactions` | Sales typed in from ECs |
+| `parcel_legal_checks` | `parcel_legal_checks` | Documents you have checked for one parcel |
+
+Git tracks only the templates and this file, not your filled-in CSV files. OneDrive may still sync them.
+
+## Legal checks
+
+One row per parcel and land category. `survey_or_project` must be one survey number, PID or project name,
+because `07_lookup_parcel.py` matches it exactly: a check of `25` does not cover `25/3`.
+
+- `TRUE`: you saw the document and it is in order. `FALSE`: you checked and it failed. Empty: not checked.
+- `checked_date` is required. List the files you relied on in `source_docs`.
+- A new check of the same parcel is a new row: the newest `checked_date` is used.
+
+| Category | Checks that must all be `TRUE` |
+|---|---|
+| `AGRICULTURAL` | `rtc_pahani_verified`, `mr_mutation_verified`, `ptcl_scst_clear`, `sketch_11e_phodi_verified`, `ec_post2004_clear` |
+| `DC_CONVERTED` | `sec95_conversion_verified`, `alienation_sketch_verified`, `masterplan_zone_clear`, `ec_post2004_clear` |
+| `GP_ESWATHU` | `eswathu_form9_11b_verified`, `authority_sanction_verified`, `ec_post2004_clear` |
+| `RERA_PLOTTED` | `rera_verified`, `authority_sanction_verified`, `ec_post2004_clear`, `mca_spv_checked` |
+
+The loader computes `legal_readiness_score` (share of these that are `TRUE`, 0-100), `meets_category_threshold`
+(all of them) and `missing_checks`. The rules are in `v_legal_requirements` in `sql/02_views.sql`.
+
+The lookup shows `POTENTIALLY_UNDERVALUED` only if the threshold is met **and** the price is in the bottom quarter of
+at least 5 registered or asking prices for the same village and category. Otherwise a cheap parcel stays
+`DISCOUNTED_HIGH_RISK` or `INSUFFICIENT_COMPS`. This is a record of your own checks, not title clearance.
 
 ## Values
 

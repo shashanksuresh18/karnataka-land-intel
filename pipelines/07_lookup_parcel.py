@@ -14,22 +14,14 @@ from statistics import quantiles
 import duckdb
 
 from landdb import DB
-from locate import key, resolve
+from locate import key, parcel_key, resolve
 
 SQFT_PER = {"sqft": 1.0, "sqm": 10.7639, "gunta": 1089.0, "acre": 43560.0}
 FARM = ("AGRI_DRY", "AGRI_WET", "AGRI_GARDEN")
 SITE_FOR = {"GP_ESWATHU": ("SITE_GRAMATANA",), "RERA_PLOTTED": ("SITE_APPROVED",)}
 MIN_COMPS = 5
 RECENT = timedelta(days=730)
-LEGAL_CHECKS = {
-    "AGRICULTURAL": ["Bhoomi RTC (Pahani)", "Mutation Register", "PTCL / SC-ST grant check",
-                     "11E / Phodi / Akarbandh sketch", "EC continuity since Apr 2004"],
-    "DC_CONVERTED": ["Section 95 conversion order", "alienation sketch", "master-plan zone match", "EC continuity",
-                     "layout sanction (a conversion order does not give one)"],
-    "GP_ESWATHU": ["e-Swathu Form 9 and Form 11B", "planning-authority check for unapproved revenue layouts"],
-    "RERA_PLOTTED": ["K-RERA registration and phase", "authority sanction", "complaints and mortgages",
-                     "promoter MCA21 check", "EC and release certificate"],
-}
+CATEGORIES = ["AGRICULTURAL", "DC_CONVERTED", "GP_ESWATHU", "RERA_PLOTTED"]
 
 
 def money(value: float | None) -> str:
@@ -188,7 +180,8 @@ def rera_section(con, a, place: dict | None) -> None:
     if a.taluk == "mandya":
         print("Not linked: Mandya ward rows name roads, not projects.")
         return
-    rows = dicts(con, "SELECT * FROM v_hoskote_layout_rera_match WHERE location_id = ? "
+    rows = dicts(con, "SELECT * FROM v_hoskote_layout_rera_match "
+                      "WHERE location_id = ? AND gv_land_category <> 'APARTMENT_SBUA' "
                       "ORDER BY raw_serial_no::INT, rera_id", [place["location_id"]])
     if a.project:
         rows = [r for r in rows if key(a.project) in key(r["layout_name"]) or key(a.project) in key(r["project_name"])]
@@ -199,7 +192,8 @@ def rera_section(con, a, place: dict | None) -> None:
     for r in rows:
         late = ("extended by {:.1f} months".format(r["delay_months"]) if r["extended"]
                 else "PAST DUE, no extension filed" if r["past_due_unextended"] else "no extension on file")
-        print(f"Sl. {r['raw_serial_no']} {r['layout_name']} -> {r['project_name']} [{r['promoter_name']}]")
+        print(f"Sl. {r['raw_serial_no']} {r['layout_name']} -> {r['project_name']} [{r['promoter_name']}]"
+              + ("" if r["rera_is_plotted"] else f" | NOT PLOTTED: {r['project_type']}"))
         print(f"  {r['rera_id']} | {r['status']} | {late} | latest date {r['revised_completion_date']}"
               f"{' (PASSED)' if r['latest_date_passed'] else ''} "
               f"| data as of {r['raw_source_date']}")
@@ -233,20 +227,51 @@ def comparables(con, location_ids: list[str], category: str) -> dict[str, dict]:
     return tiers
 
 
-def valuation(price: float | None, low: float | None, high: float | None, tiers: dict, flagged: bool):
+def legal_check(con, a, location_ids: list[str]) -> dict | None:
+    """Newest check of exactly this parcel; on a tie, the lowest score. A check of Sy. 25 says nothing on 25/3."""
+    wanted = {parcel_key(t) for t in (a.survey, a.project) if t}
+    rows = dicts(con, """
+        SELECT * FROM parcel_legal_checks WHERE list_contains(?, location_id) AND land_category = ?
+        ORDER BY checked_date DESC, legal_readiness_score""", [location_ids, a.category])
+    return next((r for r in rows if parcel_key(r["survey_or_project"]) in wanted), None)
+
+
+def legal_section(con, a, check: dict | None) -> None:
+    if check:
+        print(f"Checked {check['checked_date']}: {check['survey_or_project']}, score "
+              f"{check['legal_readiness_score']:.0f}/100, threshold {'MET' if check['meets_category_threshold'] else 'NOT MET'}")
+        print(f"Documents: {check['source_docs'] or 'none listed'}")
+    else:
+        print("Score 0/100, threshold NOT MET: no check on file for this parcel and category"
+              + ("" if a.survey or a.project else " (give --survey or --project to match one)"))
+    missing = []
+    for name, label in con.execute("SELECT check_name, label FROM v_legal_requirements WHERE land_category = ? "
+                                   "ORDER BY step", [a.category]).fetchall():
+        state = check and check[name]
+        print(f"  [{'x' if state else '!' if state is False else ' '}] {label}{' - FAILED' if state is False else ''}")
+        if not state:
+            missing.append(name)
+    print(f"missing_checks: {'; '.join(missing) or 'none'}")
+
+
+def valuation(price: float | None, low: float | None, high: float | None, tiers: dict, flagged: bool,
+              legal_ok: bool = False):
     """Return (band, reason, confidence, reason). Prices are per sqft.
 
-    POTENTIALLY_UNDERVALUED is never returned: it needs verified legal readiness, and no
-    verified checks are stored in the database. approval_claimed is only a seller's claim.
+    legal_ok means every required check is recorded as verified. Without it a cheap price is
+    DISCOUNTED_HIGH_RISK, never POTENTIALLY_UNDERVALUED. approval_claimed never counts.
     """
     tier = next((t for t in ("Registered (EC)", "Asking") if len(tiers[t]["prices"]) >= MIN_COMPS), None)
     cuts = quantiles(tiers[tier]["prices"], n=4, method="inclusive") if tier else None
     if price is None:
         band, why = "NOT_ASSESSED", "no --price given"
-    elif low is not None and price < low:
-        band, why = "DISCOUNTED_HIGH_RISK", "price is below every matched guidance rate and no legal check is verified"
     elif cuts and price <= cuts[0]:
-        band, why = "DISCOUNTED_HIGH_RISK", f"price is in the bottom quarter of {tier} prices and no legal check is verified"
+        band = "POTENTIALLY_UNDERVALUED" if legal_ok else "DISCOUNTED_HIGH_RISK"
+        why = (f"price is in the bottom quarter of {len(tiers[tier]['prices'])} {tier} prices and the required legal "
+               f"checks are {'all recorded as verified' if legal_ok else 'not all verified'}")
+    elif low is not None and price < low and not legal_ok:
+        band, why = "DISCOUNTED_HIGH_RISK", ("price is below every matched guidance rate and the required legal checks "
+                                             "are not all verified")
     elif cuts:
         band = "OVERPRICED" if price >= cuts[2] else "FAIR_BAND"
         why = f"against {len(tiers[tier]['prices'])} {tier} prices, middle half Rs {cuts[0]:,.0f}-{cuts[2]:,.0f}/sqft"
@@ -273,7 +298,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--project", help="layout or project name")
     p.add_argument("--area", required=True, type=float)
     p.add_argument("--unit", required=True, choices=list(SQFT_PER))
-    p.add_argument("--category", required=True, type=str.upper, choices=list(LEGAL_CHECKS))
+    p.add_argument("--category", required=True, type=str.upper, choices=CATEGORIES)
     p.add_argument("--price", type=float, help="rupees")
     p.add_argument("--price-unit", choices=["total", "sqft", "acre", "gunta"], default="total")
     p.add_argument("--jurisdiction", choices=["urban", "gp"], help="if omitted, both rates are shown when unknown")
@@ -393,14 +418,18 @@ def main() -> int:
     for name, t in tiers.items():
         print(f"{name}: n = {t['n']}, outliers {t['outliers']}, latest {t['latest'] or 'none'}")
 
+    heading("Legal readiness")
+    check = legal_check(con, a, sorted({r["location_id"] for r in rows}) or [place["location_id"]])
+    legal_section(con, a, check)
+
     heading("Valuation")
     flagged = any(r["needs_manual_review"] for r in rows) or not rows
     band, why, confidence, because = valuation(
-        declared and declared / sqft, low and low / sqft, high and high / sqft, tiers, flagged)
+        declared and declared / sqft, low and low / sqft, high and high / sqft, tiers, flagged,
+        bool(check and check["meets_category_threshold"]))
     print(f"Valuation band: {band} ({why})")
     print(f"Confidence: {confidence} ({because})")
     print(f"Guidance date: {', '.join(sorted({str(r['effective_date']) for r in rows})) or 'none'}")
-    print("Legal readiness: NOT VERIFIED. Missing: " + "; ".join(LEGAL_CHECKS[a.category]))
     print("Risk indicator only, not title clearance.")
     return 0
 

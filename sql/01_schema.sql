@@ -168,3 +168,33 @@ ALTER TABLE ground_truth_notes ADD COLUMN IF NOT EXISTS source_file VARCHAR;
 ALTER TABLE infra_catalysts ADD COLUMN IF NOT EXISTS hobli_list VARCHAR;
 ALTER TABLE infra_catalysts ADD COLUMN IF NOT EXISTS expected_year INTEGER;
 ALTER TABLE infra_catalysts ADD COLUMN IF NOT EXISTS source_file VARCHAR;
+
+-- Milestone 4: one row per parcel checked. TRUE = verified, FALSE = checked and failed,
+-- NULL = not checked. The score columns are computed by 06_load_ground_truth.py.
+CREATE TABLE IF NOT EXISTS parcel_legal_checks (
+    check_id                     VARCHAR PRIMARY KEY,
+    location_id                  VARCHAR REFERENCES locations_crosswalk (location_id),
+    survey_or_project            VARCHAR,
+    land_category                VARCHAR CHECK (land_category IN ('AGRICULTURAL', 'DC_CONVERTED', 'GP_ESWATHU', 'RERA_PLOTTED')),
+    checked_date                 DATE,
+    rtc_pahani_verified          BOOLEAN,
+    mr_mutation_verified         BOOLEAN,
+    ptcl_scst_clear              BOOLEAN,
+    sketch_11e_phodi_verified    BOOLEAN,
+    ec_post2004_clear            BOOLEAN,
+    sec95_conversion_verified    BOOLEAN,
+    alienation_sketch_verified   BOOLEAN,
+    masterplan_zone_clear        BOOLEAN,
+    eswathu_form9_11b_verified   BOOLEAN,
+    authority_sanction_verified  BOOLEAN,
+    rera_verified                BOOLEAN,
+    mca_spv_checked              BOOLEAN,
+    legal_readiness_score        DOUBLE CHECK (legal_readiness_score BETWEEN 0 AND 100),
+    meets_category_threshold     BOOLEAN,
+    missing_checks               VARCHAR,
+    source_docs                  VARCHAR,
+    notes                        VARCHAR,
+    raw_location                 VARCHAR,
+    location_note                VARCHAR,
+    source_file                  VARCHAR
+);
