@@ -46,9 +46,28 @@ def _migrate_m2(con: duckdb.DuckDBPyConnection) -> None:
     print("Migrated empty Milestone 1 land tables to the Milestone 2 schema")
 
 
+def _migrate_m7a(con: duckdb.DuckDBPyConnection) -> None:
+    """Rebuild infra_catalysts once, keeping its rows, so that its CHECK accepts STALLED."""
+    found = con.execute("SELECT sql FROM duckdb_tables() WHERE table_name = 'infra_catalysts'").fetchall()
+    if not found or "'STALLED'" in found[0][0]:
+        return
+    ddl = found[0][0].replace("'COMPLETED'", "'COMPLETED', 'STALLED'")
+    if ddl == found[0][0]:
+        raise SystemExit("Migration stopped: infra_catalysts has an unexpected status CHECK. Nothing was changed.")
+    con.execute("BEGIN")
+    con.execute("CREATE TEMP TABLE catalysts_backup AS SELECT * FROM infra_catalysts")
+    con.execute("DROP TABLE infra_catalysts")
+    con.execute(ddl)
+    con.execute("INSERT INTO infra_catalysts BY NAME SELECT * FROM catalysts_backup")
+    con.execute("DROP TABLE catalysts_backup")
+    con.execute("COMMIT")
+    print("Migrated infra_catalysts: status STALLED is now allowed")
+
+
 def connect() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(DB))
     _migrate_m2(con)
+    _migrate_m7a(con)
     for script in ("01_schema.sql", "02_views.sql", "03_analytics.sql", "04_historical_velocity.sql"):
         con.execute((ROOT / "sql" / script).read_text(encoding="utf-8"))
     return con

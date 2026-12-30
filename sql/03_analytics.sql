@@ -266,3 +266,99 @@ SELECT
 FROM (SELECT unnest(range(1, 36)) AS ward_no) w
 LEFT JOIN v_guidance_current g ON g.sro_name = 'Mandya' AND g.ward_or_hobli = 'Ward ' || w.ward_no
 GROUP BY 1;
+
+-- One row per Mandya city ward, with an empty row for Ward 8. The gazette prints a single site
+-- rate per road (SITE_MUNICIPAL), shown here as the approved-site rate, and NO commercial rate.
+-- est_commercial_* is therefore derived: the site rate plus the Annexure-1 uplift for unlisted
+-- commercial sites, without roads in an industrial area, which that uplift does not cover.
+-- K-RERA gives no village, so a match is by name only: every word of the project name must be in
+-- the road's name, and roads named after a cinema, school or slum do not count.
+CREATE OR REPLACE VIEW v_mandya_ward_matrix AS
+WITH g AS (
+    SELECT g.*, t.industrial, project_tokens(g.survey_or_road_band) AS tokens
+    FROM v_guidance_current g
+    JOIN v_corridor_tags t USING (gv_id)
+    WHERE g.sro_name = 'Mandya'
+), stats AS (
+    SELECT
+        ward_or_hobli, location_id,
+        min(raw_rate_value)                                             AS min_site_sqm,
+        median(raw_rate_value)                                          AS median_site_sqm,
+        max(raw_rate_value)                                             AS max_site_sqm,
+        min(rate_per_sqft)                                              AS min_site_sqft,
+        median(rate_per_sqft)                                           AS median_site_sqft,
+        max(rate_per_sqft)                                              AS max_site_sqft,
+        min(rate_per_sqft) FILTER (NOT industrial)                      AS min_non_industrial,
+        median(rate_per_sqft) FILTER (NOT industrial)                   AS median_non_industrial,
+        max(rate_per_sqft) FILTER (NOT industrial)                      AS max_non_industrial,
+        count(raw_rate_value) FILTER (industrial)                       AS industrial_rows
+    FROM g GROUP BY ALL
+), rera AS (
+    SELECT rera_id, project_name, project_tokens(project_name) AS ptokens
+    FROM rera_projects WHERE district = 'Mandya' AND taluk = 'Mandya' AND is_plotted
+), matched AS (
+    SELECT g.ward_or_hobli, list_sort(list(DISTINCT r.project_name || ' [' || r.rera_id || ']')) AS projects
+    FROM g JOIN rera r
+      ON len(r.ptokens) > 0 AND len(g.tokens) > 0
+     AND NOT regexp_matches(g.survey_or_road_band, '(?i)talkis|talkies|theat|school|slum')
+     AND list_bool_and(list_transform(r.ptokens,
+            lambda p: list_bool_or(list_transform(g.tokens, lambda b: token_similarity(p, b) >= 0.7))))
+    GROUP BY 1
+), uplift AS (
+    SELECT 1 + commercial_uplift AS factor
+    FROM annexure1_mandya(1, TRUE, NULL, NULL, 'COMMERCIAL', NULL, FALSE, TRUE)
+)
+SELECT
+    w.ward_no,
+    s.location_id,
+    w.priced_rows,
+    s.min_site_sqm, s.median_site_sqm, s.max_site_sqm,
+    s.min_site_sqft, s.median_site_sqft, s.max_site_sqft,
+    s.min_non_industrial * u.factor                                     AS est_commercial_min_sqft,
+    s.median_non_industrial * u.factor                                  AS est_commercial_median_sqft,
+    s.max_non_industrial * u.factor                                     AS est_commercial_max_sqft,
+    CASE WHEN s.min_non_industrial IS NOT NULL
+         THEN 'DERIVED_ANNEXURE1_UPLIFT_NOT_IN_GAZETTE_TABLE' END       AS commercial_basis,
+    COALESCE(s.industrial_rows, 0)                                      AS industrial_rows,
+    COALESCE(len(m.projects), 0)                                        AS rera_plotted_matches,
+    COALESCE(m.projects, []::VARCHAR[])                                 AS rera_projects_by_name,
+    (SELECT count(*) FROM rera)                                         AS rera_plotted_in_taluk,
+    w.flagged_rows,
+    w.source_note
+FROM v_mandya_ward_summary w
+CROSS JOIN uplift u
+LEFT JOIN stats s ON s.ward_or_hobli = 'Ward ' || w.ward_no
+LEFT JOIN matched m ON m.ward_or_hobli = s.ward_or_hobli;
+
+-- Mandya plot asking prices (every category but farmland) against the ward's site rates.
+-- Asking is a ceiling and guidance a floor: a low multiple is a lead to check, not a bargain.
+-- Rows without a ward match stay in, with NULL rates. Annexure-1 area bands are not applied.
+-- 180 days is STALE_DAYS in pipelines/landdb.py; age uses the same date rule as ASKING_DATE.
+CREATE OR REPLACE VIEW v_mandya_asking_vs_guidance AS
+SELECT
+    a.listing_id,
+    m.ward_no,
+    COALESCE(l.village_canonical, a.raw_location)                       AS place,
+    a.land_category,
+    a.survey_or_project,
+    a.area_sqft,
+    a.asking_price_inr,
+    a.price_per_sqft                                                    AS ask_sqft,
+    m.min_site_sqft, m.median_site_sqft, m.max_site_sqft,
+    a.price_per_sqft / m.median_site_sqft                               AS ask_to_median_multiple,
+    a.price_per_sqft / m.max_site_sqft                                  AS ask_to_max_multiple,
+    a.listing_date,
+    a.captured_date,
+    current_date - COALESCE(a.listing_date, a.captured_date)            AS age_days,
+    CASE WHEN current_date - COALESCE(a.listing_date, a.captured_date) > 180 THEN 'STALE'
+         WHEN a.listing_date IS NOT NULL THEN 'FRESH'
+         ELSE 'AGE UNKNOWN' END                                         AS age_status,
+    a.is_outlier,
+    'LOW'                                                               AS confidence,
+    a.source,
+    a.notes
+FROM asking_prices a
+LEFT JOIN locations_crosswalk l USING (location_id)
+LEFT JOIN v_mandya_ward_matrix m USING (location_id)
+WHERE a.land_category <> 'AGRICULTURAL'
+  AND COALESCE(l.taluk, trim(split_part(a.raw_location, '|', 2))) ILIKE 'mandya';

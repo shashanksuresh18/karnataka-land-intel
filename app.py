@@ -68,12 +68,20 @@ def load_asking() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=60)
-def load_catalysts() -> tuple[pd.DataFrame, list[str]]:
+def load_catalysts() -> pd.DataFrame:
     with database() as con:
-        rows, risk = brief.catalyst_rows(con)
+        rows = brief.rows(con, "SELECT * FROM infra_catalysts ORDER BY status, name")
     for r in rows:
         r["acquisition_risk"] = "ACQUISITION RISK" in (r["notes"] or "")
-    return frame(rows), sorted(risk)
+        for column in ("district", "taluk", "hobli_list", "notes", "source_url"):
+            r[column] = r[column] or ""
+    return frame(rows)
+
+
+@st.cache_data(ttl=60)
+def load_mandya_wards() -> pd.DataFrame:
+    with database() as con:
+        return frame(brief.rows(con, "SELECT * FROM v_mandya_ward_matrix ORDER BY ward_no"))
 
 
 @st.cache_data(ttl=60)
@@ -134,6 +142,37 @@ def risk_style(row: dict) -> str:
 
 
 def screener_tab() -> None:
+    if st.radio("Taluk", ["Hoskote", "Mandya"], horizontal=True, key="scr_taluk") == "Mandya":
+        mandya_screener()
+    else:
+        hoskote_screener()
+
+
+def mandya_screener() -> None:
+    df = load_mandya_wards()
+    st.subheader("Mandya city wards")
+    st.caption("2023-24 gazette, city wards only: no rural Mandya rates are on file. The gazette prints one site rate "
+               "per road, shown here as the approved-site rate.")
+    if st.checkbox("Hide wards with review flags", key="mnd_flags"):
+        df = df[df["flagged_rows"] == 0]
+    st.write(f"{len(df)} wards")
+    show(df.assign(source_note=df["source_note"].fillna("")), {
+        "ward_no": "Ward", "priced_rows": "Priced roads",
+        "min_site_sqm": "Min Rs/sqm", "median_site_sqm": "Median Rs/sqm", "max_site_sqm": "Max Rs/sqm",
+        "min_site_sqft": "Min Rs/sqft", "median_site_sqft": "Median Rs/sqft", "max_site_sqft": "Max Rs/sqft",
+        "est_commercial_min_sqft": "Commercial min Rs/sqft (est.)",
+        "est_commercial_median_sqft": "Commercial median Rs/sqft (est.)",
+        "est_commercial_max_sqft": "Commercial max Rs/sqft (est.)", "industrial_rows": "Industrial-area roads",
+        "rera_projects_by_name": "K-RERA plotted match", "flagged_rows": "Flagged roads", "source_note": "Note"})
+    st.caption("Commercial (est.) is not printed in the gazette: it is the site rate plus the Annexure-1 uplift for "
+               "unlisted commercial sites, without industrial-area roads.")
+    if len(df):
+        st.caption(f"K-RERA lists {df['rera_plotted_in_taluk'].iloc[0]} plotted projects in Mandya taluk; "
+                   f"{int((df['rera_plotted_matches'] > 0).sum())} of the wards shown have a match by name. K-RERA gives "
+                   "no village, so no match does not mean no project there.")
+
+
+def hoskote_screener() -> None:
     lag, growth, matches, hoblis = load_screener()
     chosen = st.multiselect("Hobli (all if empty)", sorted(growth["hobli"].unique()), key="scr_hobli")
     hide_flagged = st.checkbox("Hide villages with review or print flags", key="scr_flags")
@@ -320,18 +359,29 @@ def show_lookup(r: dict, text: str) -> None:
 
 
 def catalysts_tab() -> None:
-    df, risk = load_catalysts()
+    df = load_catalysts()
+    if len(df):
+        left, right = st.columns(2)
+        districts = left.multiselect("District (all if empty)", sorted(df["district"].unique()), key="cat_district")
+        if districts:
+            df = df[df["district"].isin(districts)]
+        taluks = right.multiselect("Taluk (all if empty)", sorted(df["taluk"].unique()), key="cat_taluk")
+        if taluks:
+            df = df[df["taluk"].isin(taluks)]
+        df = df.copy()
+    risk = sorted(brief.risk_hoblis_of(df.to_dict("records")))
     if risk:
         st.error(f"**Acquisition risk: {', '.join(risk)} hobli.** Land there could be compulsorily acquired under an "
                  "announced project. Do not count the project as upside. Check survey numbers before paying an advance.")
-    columns = {"name": "Project", "hobli_list": "Hoblis", "expected_year": "Expected", "verified_date": "Checked",
+    columns = {"name": "Project", "taluk": "Taluk", "district": "District", "hobli_list": "Hoblis", "expected_year": "Expected", "verified_date": "Checked",
                "notes": "Notes", "source_url": "Source"}
     if df.empty:
         st.info("No catalysts loaded.")
     else:
         df["expected_year"] = [str(int(y)) if pd.notna(y) else "" for y in df["expected_year"]]
         df["verified_date"] = [str(d) if pd.notna(d) else "NOT VERIFIED" for d in df["verified_date"]]
-        df["hobli_list"] = df["hobli_list"].fillna("not stated")
+        df["hobli_list"] = df["hobli_list"].replace("", "not stated")
+        df["source_url"] = df["source_url"].replace("", "none on file")
         others = sorted(set(df["status"]) - set(brief.STATUSES))
         for status in (*brief.STATUSES, *others):
             group = df[df["status"] == status]
@@ -356,7 +406,7 @@ def main() -> None:
         st.cache_data.clear()
     st.sidebar.caption("Local and read-only. Data is re-read at least every 60 seconds when the page is used. "
                        "Outputs are risk indicators, not title clearance or tax advice.")
-    tabs = st.tabs(["Hoskote Screener", "Asking vs. Guidance", "Parcel Lookup", "Catalysts & Data Gaps"])
+    tabs = st.tabs(["Screener", "Asking vs. Guidance", "Parcel Lookup", "Catalysts & Data Gaps"])
     for tab, draw in zip(tabs, (screener_tab, asking_tab, lookup_tab, catalysts_tab)):
         with tab:
             try:
