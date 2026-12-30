@@ -231,6 +231,26 @@ FROM v_hoskote_layout_rera_match
 WHERE gv_land_category <> 'APARTMENT_SBUA'
   AND (rera_is_plotted OR project_type ILIKE 'mixed%');
 
+-- Farmland asking prices against the village's 2023-24 dry rates (farmland unit still provisional).
+-- Asking is a ceiling and guidance a floor: a low multiple is a lead to check, not a bargain.
+-- Rows without a village match stay in, with NULL rates.
+CREATE OR REPLACE VIEW v_asking_vs_guidance AS
+SELECT
+    COALESCE(m.village_canonical, a.raw_location)               AS village_canonical,
+    m.hobli,
+    a.area_acres,
+    a.price_per_acre / 1e7                                      AS implied_cr_per_acre,
+    m.base_dry_lakh_acre                                        AS base_dry_lakh,
+    m.max_road_dry_lakh_acre                                    AS max_road_dry_lakh,
+    a.price_per_acre / 1e5 / m.base_dry_lakh_acre               AS ask_to_base_multiple,
+    a.price_per_acre / 1e5 / m.max_road_dry_lakh_acre           AS ask_to_road_multiple,
+    a.road_width_ft,
+    a.is_outlier,
+    a.notes
+FROM asking_prices a
+LEFT JOIN v_hoskote_village_matrix m USING (location_id)
+WHERE a.land_category = 'AGRICULTURAL';
+
 -- Mandya municipal wards, including an empty row for Ward 8.
 CREATE OR REPLACE VIEW v_mandya_ward_summary AS
 SELECT

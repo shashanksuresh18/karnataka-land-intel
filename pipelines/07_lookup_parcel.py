@@ -250,7 +250,7 @@ def comparables(con, location_ids: list[str], category: str) -> dict[str, dict]:
             WHERE list_contains(?, location_id) AND land_category = ?""", [location_ids, category]).fetchall()
         kept = [(p, d) for p, d, outlier in rows if p is not None and not outlier]
         days = [d for _, d in kept if d]
-        tiers[name] = {"n": len(rows), "outliers": sum(o for *_, o in rows), "prices": [p for p, _ in kept],
+        tiers[name] = {"n_total": len(rows), "n_usable": len(kept), "outliers": sum(o for *_, o in rows), "prices": [p for p, _ in kept],
                        "latest": max(days, default=None),
                        "recent": sum(d >= date.today() - RECENT for d in days)}
     return tiers
@@ -305,7 +305,9 @@ def valuation(price: float | None, low: float | None, high: float | None, tiers:
         band = "OVERPRICED" if price >= cuts[2] else "FAIR_BAND"
         why = f"against {len(tiers[tier]['prices'])} {tier} prices, middle half Rs {cuts[0]:,.0f}-{cuts[2]:,.0f}/sqft"
     else:
-        band, why = "INSUFFICIENT_COMPS", f"fewer than {MIN_COMPS} registered or asking prices for this place and category"
+        band, why = "INSUFFICIENT_COMPS", (
+            f"needs {MIN_COMPS} usable prices in one tier for this place and category: "
+            + ", ".join(f"{t} {tiers[t]['n_usable']}" for t in ("Registered (EC)", "Asking")))
         if high is not None and price < high:
             why += "; price is below some matched guidance rates"
     if not tier:
@@ -449,7 +451,7 @@ def main() -> int:
     heading("Local price evidence (same place and category)")
     tiers = comparables(con, sorted({r["location_id"] for r in rows}) or [place["location_id"]], a.category)
     for name, t in tiers.items():
-        print(f"{name}: n = {t['n']}, outliers {t['outliers']}, latest {t['latest'] or 'none'}")
+        print(f"{name}: n_total = {t['n_total']}, n_usable = {t['n_usable']}, outliers {t['outliers']}, latest {t['latest'] or 'none'}")
 
     heading("Legal readiness")
     check = legal_check(con, a, sorted({r["location_id"] for r in rows}) or [place["location_id"]])

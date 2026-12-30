@@ -45,11 +45,19 @@ def one_of(text: str | None, allowed, field: str) -> str:
     return text
 
 
+def unit(text: str | None, field: str) -> str:
+    """'sq ft', 'Sqft' and 'sq.ft' all mean 'sqft'. Callers keep the original text as the raw unit."""
+    name = "".join((text or "").casefold().replace(".", "").split())
+    if name not in SQFT_PER:
+        one_of(text, SQFT_PER, field)
+    return name
+
+
 def area(r: dict) -> dict:
     value = number(r["area_value"], "area_value")
     if value is None:
         return {"raw_area": None, "raw_area_unit": r["area_unit"], "area_sqft": None, "area_acres": None}
-    sqft = value * SQFT_PER[one_of(r["area_unit"], SQFT_PER, "area_unit")]
+    sqft = value * SQFT_PER[unit(r["area_unit"], "area_unit")]
     return {"raw_area": value, "raw_area_unit": r["area_unit"], "area_sqft": sqft, "area_acres": sqft / SQFT_PER_ACRE}
 
 
@@ -84,7 +92,7 @@ def asking(con, r: dict) -> dict:
 
 def quote(con, r: dict) -> dict:
     rate = number(r["quoted_rate"], "quoted_rate")
-    per_sqft = rate / SQFT_PER[one_of(r["quoted_unit"], SQFT_PER, "quoted_unit")] if rate else None
+    per_sqft = rate / SQFT_PER[unit(r["quoted_unit"], "quoted_unit")] if rate else None
     return place(con, r) | {
         "survey_or_project": r["survey_or_project"],
         "land_category": one_of(r["land_category"], CATEGORIES, "land_category"),
