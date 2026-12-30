@@ -10,3 +10,5 @@ __pycache__/
 # Personal quotes & ground truth (keep templates tracked)
 data/ground_truth/*.csv
 !data/ground_truth/*_template.csv
+
+data/ground_truth/promoter_spv_notes.md
