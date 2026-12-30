@@ -1,0 +1,78 @@
+"""Open the project database with the current schema and views applied."""
+from pathlib import Path
+
+import duckdb
+import pyarrow as pa
+
+ROOT = Path(__file__).resolve().parents[1]
+DB = ROOT / "data" / "land_intel.duckdb"
+
+# Tables rebuilt by the Milestone 2 migration, children before their parent.
+M2_TABLES = (
+    "guidance_values",
+    "registered_transactions",
+    "asking_prices",
+    "ground_truth_notes",
+    "locations_crosswalk",
+)
+
+
+def _migrate_m2(con: duckdb.DuckDBPyConnection) -> None:
+    """Rebuild the Milestone 1 land tables once, only while they are all empty.
+
+    DuckDB cannot alter a CHECK constraint, and Milestone 2 widens two of them.
+    rera_projects is never touched.
+    """
+    columns = {
+        c for (c,) in con.execute(
+            "SELECT column_name FROM duckdb_columns() WHERE table_name = 'guidance_values'"
+        ).fetchall()
+    }
+    if not columns or "raw_serial_no" in columns:
+        return
+    for table in M2_TABLES:
+        if con.execute(f"SELECT count(*) FROM {table}").fetchall()[0][0]:
+            raise SystemExit(f"Migration stopped: {table} has rows. Nothing was changed.")
+    for (view,) in con.execute(
+        "SELECT view_name FROM duckdb_views() WHERE NOT internal AND schema_name = 'main'"
+    ).fetchall():
+        con.execute(f"DROP VIEW {view}")
+    for table in M2_TABLES:
+        con.execute(f"DROP TABLE {table}")
+    print("Migrated empty Milestone 1 land tables to the Milestone 2 schema")
+
+
+def connect() -> duckdb.DuckDBPyConnection:
+    con = duckdb.connect(str(DB))
+    _migrate_m2(con)
+    for script in ("01_schema.sql", "02_views.sql"):
+        con.execute((ROOT / "sql" / script).read_text(encoding="utf-8"))
+    return con
+
+
+def load_guidance(sro_name: str, locations: list[dict], rows: list[dict]) -> None:
+    """Replace one SRO's guidance rows in a single transaction.
+
+    Existing crosswalk rows are kept as they are, so manual additions survive a re-run.
+    """
+    con = connect()
+    con.execute("BEGIN")
+    for table, records, verb, conflict in (
+        ("locations_crosswalk", locations, "INSERT", "ON CONFLICT (location_id) DO NOTHING"),
+        ("guidance_values", rows, "INSERT OR REPLACE", ""),
+    ):
+        con.register("incoming", pa.Table.from_pylist(records))
+        con.execute(f"{verb} INTO {table} BY NAME SELECT * FROM incoming {conflict}")
+        con.unregister("incoming")
+    con.execute(
+        "DELETE FROM guidance_values WHERE sro_name = ? AND NOT list_contains(?, gv_id)",
+        [sro_name, [r["gv_id"] for r in rows]],
+    )
+    con.execute("COMMIT")
+    n = con.execute(
+        "SELECT count(*) FROM guidance_values WHERE sro_name = ?", [sro_name]
+    ).fetchall()[0][0]
+    if n != len(rows):
+        raise SystemExit(f"Row mismatch: parsed {len(rows)}, table {n}")
+    print(f"Loaded {n} guidance rows and {len(locations)} locations for {sro_name}")
+    con.close()

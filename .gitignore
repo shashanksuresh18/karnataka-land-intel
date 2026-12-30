@@ -1,0 +1,8 @@
+.venv/
+data/land_intel.duckdb
+data/land_intel.duckdb.wal
+data/raw/
+__pycache__/
+*.pyc
+*.png
+.DS_Store
