@@ -13,7 +13,7 @@ from statistics import quantiles
 
 import duckdb
 
-from landdb import DB
+from landdb import ASKING_DATE, DB, STALE_DAYS
 from locate import key, parcel_key, resolve
 
 SQFT_PER = {"sqft": 1.0, "sqm": 10.7639, "gunta": 1089.0, "acre": 43560.0}
@@ -242,7 +242,7 @@ def comparables(con, location_ids: list[str], category: str) -> dict[str, dict]:
     tiers = {}
     for name, table, price, day in (
         ("Registered (EC)", "registered_transactions", "price_per_sqft", "reg_date"),
-        ("Asking", "asking_prices", "price_per_sqft", "captured_date"),
+        ("Asking", "asking_prices", "price_per_sqft", ASKING_DATE),
         ("Broker / site notes", "ground_truth_notes", "quoted_price_per_sqft", "visit_date"),
     ):
         rows = con.execute(f"""
@@ -252,8 +252,31 @@ def comparables(con, location_ids: list[str], category: str) -> dict[str, dict]:
         days = [d for _, d in kept if d]
         tiers[name] = {"n_total": len(rows), "n_usable": len(kept), "outliers": sum(o for *_, o in rows), "prices": [p for p, _ in kept],
                        "latest": max(days, default=None),
-                       "recent": sum(d >= date.today() - RECENT for d in days)}
+                       "recent": sum(d >= date.today() - RECENT for d in days),
+                       "stale": sum(is_stale(d) for d in days) if name == "Asking" else 0,
+                       "fresh": sum(not is_stale(d) for d in days)}
     return tiers
+
+
+def is_stale(day: date | None) -> bool:
+    return day is not None and (date.today() - day).days > STALE_DAYS
+
+
+def asking_section(con, location_ids: list[str], category: str) -> None:
+    """Each asking price with its age, newest first."""
+    for r in dicts(con, f"""
+            SELECT *, {ASKING_DATE} AS dated FROM asking_prices
+            WHERE list_contains(?, location_id) AND land_category = ?
+            ORDER BY dated DESC NULLS LAST, listing_id""", [location_ids, category]):
+        if r["dated"] is None:
+            age = "no date"
+        else:
+            age = (f"{'listed' if r['listing_date'] else 'captured (listing date unknown)'} {r['dated']}, "
+                   f"{(date.today() - r['dated']).days} days old")
+        rate = "no rate" if r["price_per_sqft"] is None else f"Rs {r['price_per_sqft']:,.0f}/sqft"
+        size = "area unknown" if r["area_acres"] is None else f"{r['area_acres']:.2f} acres"
+        print(f"  {rate}, {size} | {age}" + (" | STALE" if is_stale(r["dated"]) else "")
+              + (" | outlier, not used" if r["is_outlier"] else ""))
 
 
 def legal_check(con, a, location_ids: list[str]) -> dict | None:
@@ -310,13 +333,19 @@ def valuation(price: float | None, low: float | None, high: float | None, tiers:
             + ", ".join(f"{t} {tiers[t]['n_usable']}" for t in ("Registered (EC)", "Asking")))
         if high is not None and price < high:
             why += "; price is below some matched guidance rates"
+    asks = tiers["Asking"]
+    ages = f"{asks['fresh']} fresh and {asks['stale']} STALE of {asks['n_usable']} usable asking prices"
     if not tier:
-        return band, why, "LOW", "no usable comparable set"
+        return band, why, "LOW", "no usable comparable set" + (f"; {ages}" if asks["n_usable"] else "")
+    if tier == "Asking":
+        if asks["fresh"] < MIN_COMPS:
+            return band, why, "LOW", f"{ages}; needs {MIN_COMPS} fresh"
+        return band, why, "MEDIUM", f"asking prices only; {ages}"
     recent = tiers[tier]["recent"] >= MIN_COMPS
-    if tier == "Registered (EC)" and recent and not flagged:
+    if recent and not flagged:
         return band, why, "HIGH", f"{MIN_COMPS}+ registered sales in 24 months, guidance rows unflagged"
     if recent:
-        return band, why, "MEDIUM", "asking prices only" if tier == "Asking" else "guidance rows need review"
+        return band, why, "MEDIUM", "guidance rows need review"
     return band, why, "LOW", "comparables are older than 24 months"
 
 
@@ -449,12 +478,16 @@ def main() -> int:
     rera_section(con, a, place)
 
     heading("Local price evidence (same place and category)")
-    tiers = comparables(con, sorted({r["location_id"] for r in rows}) or [place["location_id"]], a.category)
+    location_ids = sorted({r["location_id"] for r in rows}) or [place["location_id"]]
+    tiers = comparables(con, location_ids, a.category)
     for name, t in tiers.items():
-        print(f"{name}: n_total = {t['n_total']}, n_usable = {t['n_usable']}, outliers {t['outliers']}, latest {t['latest'] or 'none'}")
+        print(f"{name}: n_total = {t['n_total']}, n_usable = {t['n_usable']}, outliers {t['outliers']}, latest {t['latest'] or 'none'}"
+              + (f", STALE {t['stale']} of {t['n_usable']} usable (over {STALE_DAYS} days)" if t["stale"] else ""))
+        if name == "Asking":
+            asking_section(con, location_ids, a.category)
 
     heading("Legal readiness")
-    check = legal_check(con, a, sorted({r["location_id"] for r in rows}) or [place["location_id"]])
+    check = legal_check(con, a, location_ids)
     legal_section(con, a, check)
 
     heading("Valuation")

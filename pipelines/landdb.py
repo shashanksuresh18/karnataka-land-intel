@@ -7,6 +7,10 @@ import pyarrow as pa
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "land_intel.duckdb"
 
+# An asking price is dated by its posting day, or by the day it was captured if that is unknown.
+ASKING_DATE = "COALESCE(listing_date, captured_date)"
+STALE_DAYS = 180  # an older asking price is STALE
+
 # Tables rebuilt by the Milestone 2 migration, children before their parent.
 M2_TABLES = (
     "guidance_values",

@@ -49,9 +49,11 @@ at least 5 registered or asking prices for the same village and category. Otherw
 - `village_canonical`: spelling as in `locations_crosswalk`. For Mandya city use `Mandya City Ward 1`.
   Unknown or ambiguous names are loaded without a location and listed by the loader.
 - `land_category`: `AGRICULTURAL`, `DC_CONVERTED`, `GP_ESWATHU` or `RERA_PLOTTED`
-- `area_unit`: `sqft`, `sqm`, `gunta`, `acre` or `hectare`. `quoted_unit`: the rate is per one of these.
+- `area_unit`: `sqft`, `sqm`, `gunta`, `acre` or `hectare`. `quoted_unit`: the rate is per one of these. Case, spaces and dots are ignored (`sq ft`, `Sqft`, `sq.ft`); your text is kept as the raw unit.
 - Money: plain rupees, such as `7500000` or `"75,00,000"` (quote it if it has commas). Not `75 lakh`.
 - Dates: `YYYY-MM-DD`
+- `listing_date` (asking prices): the day the seller posted the listing. Leave it empty if unknown, never guess;
+  `captured_date` is then used for its age. Asking prices older than 180 days are marked `STALE`.
 - `status` (catalysts): `ANNOUNCED`, `APPROVED`, `FUNDED_ACQUIRED`, `UNDER_CONSTRUCTION` or `COMPLETED`
 - `approval_claimed` is what the seller says. It never counts as a verified approval.
 

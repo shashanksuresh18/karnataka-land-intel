@@ -157,6 +157,8 @@ ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS approval_claimed VARCHAR;
 ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS raw_location VARCHAR;
 ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS location_note VARCHAR;
 ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS source_file VARCHAR;
+-- When the seller posted the listing; NULL if unknown. Age is COALESCE(listing_date, captured_date).
+ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS listing_date DATE;
 
 ALTER TABLE ground_truth_notes ADD COLUMN IF NOT EXISTS raw_quoted_rate DOUBLE;
 ALTER TABLE ground_truth_notes ADD COLUMN IF NOT EXISTS raw_quoted_unit VARCHAR;

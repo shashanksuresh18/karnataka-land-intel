@@ -6,7 +6,7 @@ from datetime import date
 
 import pyarrow as pa
 
-from landdb import ROOT, connect
+from landdb import ASKING_DATE, ROOT, STALE_DAYS, connect
 from locate import TALUK_ALIASES, key, parcel_key, resolve
 
 DIR = ROOT / "data" / "ground_truth"
@@ -81,11 +81,14 @@ def place(con, r: dict) -> dict:
 
 def asking(con, r: dict) -> dict:
     a, price = area(r), number(r["total_price_inr"], "total_price_inr")
+    captured, listed = day(r["captured_date"], "captured_date"), day(r["listing_date"], "listing_date")
+    if listed and listed > (captured or date.today()):
+        raise ValueError("listing_date: after captured_date or in the future")
     return a | rates(price, a["area_sqft"]) | place(con, r) | {
         "land_category": one_of(r["land_category"], CATEGORIES, "land_category"),
         "survey_or_project": r["survey_or_project"], "asking_price_inr": price,
         "source": r["source"], "source_url": r["source_url"],
-        "captured_date": day(r["captured_date"], "captured_date"),
+        "captured_date": captured, "listing_date": listed,
         "road_width_ft": number(r["road_width_ft"], "road_width_ft"),
         "approval_claimed": r["approval_claimed"], "notes": r["notes"]}
 
@@ -232,6 +235,13 @@ def main() -> None:
         n, loc, out = con.execute(f"SELECT count(*), {located}, {outliers} FROM {table}").fetchall()[0]
         print(f"{table}: {n} rows" + (f", {loc} with a location" if has_place else "")
               + (f", {out} outliers" if price_col else ""))
+    stale, listed, captured, undated = con.execute(f"""
+        SELECT count(*) FILTER (current_date - {ASKING_DATE} > {STALE_DAYS}), count(listing_date),
+               count(*) FILTER (listing_date IS NULL AND captured_date IS NOT NULL),
+               count(*) FILTER ({ASKING_DATE} IS NULL)
+        FROM asking_prices""").fetchall()[0]
+    print(f"asking_prices age: {stale} STALE (over {STALE_DAYS} days); dated by listing_date {listed}, "
+          f"by captured_date {captured}, undated {undated}")
     con.close()
 
 
