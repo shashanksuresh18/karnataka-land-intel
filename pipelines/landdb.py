@@ -45,7 +45,7 @@ def _migrate_m2(con: duckdb.DuckDBPyConnection) -> None:
 def connect() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(DB))
     _migrate_m2(con)
-    for script in ("01_schema.sql", "02_views.sql"):
+    for script in ("01_schema.sql", "02_views.sql", "03_analytics.sql"):
         con.execute((ROOT / "sql" / script).read_text(encoding="utf-8"))
     return con
 

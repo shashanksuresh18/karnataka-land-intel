@@ -1,0 +1,234 @@
+-- Milestone 3 analytical views. Safe to re-run: views and macros only, no data.
+
+-- Explicit corridor tags, one row per guidance_values row. A tag needs the corridor to be
+-- named in the English or Kannada cell; nothing is inferred from geography.
+-- raw_village_name and raw_kannada_name are the raw_source_row cells with line breaks joined.
+-- Where the English cell is a known copy of another row (Sl. 823), only the Kannada is read.
+CREATE OR REPLACE VIEW v_corridor_tags AS
+WITH txt AS (
+    SELECT
+        gv_id, sro_name, raw_serial_no, location_id, land_category, survey_or_road_band,
+        is_catchall_band,
+        CASE WHEN review_reason LIKE '%english_cell_copied%' THEN '' ELSE COALESCE(raw_village_name, '') END AS en,
+        COALESCE(raw_kannada_name, '') AS kn
+    FROM guidance_values
+), flags AS (
+    SELECT
+        * EXCLUDE (en, kn),
+        regexp_matches(en, '(?i)\bN[.,]?\s?H[.]?\s*-?\s*4\b')
+            OR regexp_matches(kn, 'gÁ¶ÖçÃAiÀÄ ºÉzÁÝj[^0-9]{0,8}4\s*(\)|ºÉ|$)')         AS nh4_nh75,
+        regexp_matches(en, '(?i)\bN[.,]?\s?H[.]?\s*-?\s*207\b|\(207\)')
+            OR regexp_matches(kn, 'gÁ¶ÖçÃAiÀÄ ºÉzÁÝj[^0-9]{0,8}207')                    AS nh207_strr,
+        regexp_matches(en, '(?i)chennai\s+expres')                                       AS chennai_exp,
+        regexp_matches(en, '(?i)\bS\.?\s?H\s*-?\s*35\b')                                 AS sh35,
+        regexp_matches(en, '(?i)\bS\.?\s?H\s*-?\s*82\b')                                 AS sh82,
+        regexp_matches(en, '(?i)\bS\.?\s?H\s*-?\s*95\b')                                 AS sh95,
+        regexp_matches(en, '(?i)\bS\.?\s?H\s*-?\s*96\b')                                 AS sh96,
+        regexp_matches(en, '(?i)\bmain\s+r(oa|ao)d\b') OR contains(kn, 'ªÀÄÄRå gÀ')      AS main_road,
+        land_category = 'SITE_INDUSTRIAL' OR regexp_matches(en, '(?i)ind\w{0,2}us?trial') AS industrial,
+        regexp_matches(en, '(?i)\b[NS][.,]?\s?H\b|high\s?way') OR contains(kn, 'ºÉzÁÝj') AS names_highway,
+        regexp_matches(en, '(?i)\b(road|raod)\b')                                        AS names_road
+    FROM txt
+)
+SELECT
+    * EXCLUDE (names_highway, names_road),
+    list_filter([
+        CASE WHEN nh4_nh75    THEN 'NH4_NH75' END,
+        CASE WHEN nh207_strr  THEN 'NH207_STRR' END,
+        CASE WHEN chennai_exp THEN 'CHENNAI_EXP' END,
+        CASE WHEN sh35        THEN 'SH35' END,
+        CASE WHEN sh82        THEN 'SH82' END,
+        CASE WHEN sh95        THEN 'SH95' END,
+        CASE WHEN sh96        THEN 'SH96' END,
+        CASE WHEN main_road   THEN 'MAIN_ROAD' END,
+        CASE WHEN industrial  THEN 'INDUSTRIAL' END
+    ], lambda x: x IS NOT NULL)                                                          AS corridor_tags,
+    -- 'Dandupalya NH' and similar: a highway is named, but not which one.
+    names_highway AND NOT (nh4_nh75 OR nh207_strr OR chennai_exp OR sh35 OR sh82 OR sh95 OR sh96)
+                                                                                         AS highway_unnumbered,
+    NOT is_catchall_band AND (names_highway OR names_road OR main_road)                  AS is_road_band
+FROM flags;
+
+-- One row per Hoskote village. Farmland is Rs lakh per acre, UNIT PROVISIONAL.
+-- Site rates are the village's general rates, not those of named layouts.
+-- has_review_flags ignores the farmland-unit flag, which every row carries.
+CREATE OR REPLACE VIEW v_hoskote_village_matrix AS
+WITH g AS (
+    SELECT l.hobli, l.village_canonical, g.*, t.corridor_tags, t.highway_unnumbered, t.is_road_band
+    FROM guidance_values g
+    JOIN v_corridor_tags t USING (gv_id)
+    JOIN locations_crosswalk l ON l.location_id = g.location_id
+    WHERE g.sro_name = 'Hoskote' AND l.hobli <> 'Kasaba (Town)'
+), m AS (
+    SELECT
+        location_id, hobli, village_canonical,
+        max(raw_rate_value) FILTER (is_catchall_band AND land_category = 'AGRI_DRY')    AS base_dry_lakh_acre,
+        max(raw_rate_value) FILTER (is_catchall_band AND land_category = 'AGRI_WET')    AS base_wet_lakh_acre,
+        max(raw_rate_value) FILTER (is_catchall_band AND land_category = 'AGRI_GARDEN') AS base_garden_lakh_acre,
+        max(raw_rate_value) FILTER (is_road_band AND land_category = 'AGRI_DRY')        AS max_road_dry_lakh_acre,
+        max(raw_rate_value) FILTER (is_road_band AND land_category = 'AGRI_WET')        AS max_road_wet_lakh_acre,
+        max(raw_rate_value) FILTER (is_road_band AND land_category = 'AGRI_GARDEN')     AS max_road_garden_lakh_acre,
+        max(rate_per_sqft)  FILTER (is_catchall_band AND land_category = 'SITE_GRAMATANA') AS gramatana_site_sqft,
+        max(rate_per_sqft)  FILTER (is_catchall_band AND land_category = 'SITE_APPROVED')  AS approved_site_sqft,
+        list_sort(list_distinct(flatten(list(corridor_tags))))                          AS corridor_tags,
+        bool_or(highway_unnumbered)                                                     AS has_unnumbered_highway,
+        list_sort(list_distinct(list_filter(
+            flatten(list(string_split(COALESCE(review_reason, ''), ';'))),
+            lambda x: x NOT IN ('', 'farmland_unit_pending_pp_1_168'))))                AS review_reasons
+    FROM g
+    GROUP BY ALL
+)
+SELECT
+    * EXCLUDE (review_reasons),
+    100 * (max_road_dry_lakh_acre / base_dry_lakh_acre - 1)              AS road_uplift_pct,
+    approved_site_sqft * 43560 / (base_dry_lakh_acre * 100000)           AS approved_site_to_dry_ratio,
+    len(review_reasons) > 0                                              AS has_review_flags,
+    review_reasons,
+    TRUE                                                                 AS farmland_unit_provisional,
+    list_filter([
+        CASE WHEN base_dry_lakh_acre IS NULL     THEN 'base_dry' END,
+        CASE WHEN max_road_dry_lakh_acre IS NULL THEN 'road_band' END,
+        CASE WHEN gramatana_site_sqft IS NULL    THEN 'gramatana_site' END,
+        CASE WHEN approved_site_sqft IS NULL     THEN 'approved_site' END
+    ], lambda x: x IS NOT NULL)                                          AS missing_data
+FROM m;
+
+-- Project name -> comparable tokens: survey numbers, phase and block suffixes, filler words
+-- and punctuation removed; spaced initials joined (V R -> VR).
+CREATE OR REPLACE MACRO project_tokens(s) AS (
+    list_filter(
+        string_split_regex(trim(
+            regexp_replace(regexp_replace(regexp_replace(regexp_replace(
+            regexp_replace(regexp_replace(regexp_replace(regexp_replace(upper(s),
+                'NEW ADDITION BY CVC', ' '),
+                '\b(SSERVE|SERVE|SURVEY|SITE|SY|S)?\.?\s*NO\b.*$', ' '),
+                '(\S\s*)\b(PHASE|BLOCK|PH\d).*$', '\1'),
+                '\d+(/\w+)+', ' ', 'g'),
+                '[^A-Z0-9]+', ' ', 'g'),
+                '\s(\d+|II|III|IV)\s*$', ' '),
+                '\b([A-Z]) ([A-Z])\b', '\1\2'),
+                '\b([A-Z]{2}) ([A-Z])\b', '\1\2')
+        ), '\s+'),
+        lambda t: t <> '' AND t NOT IN (
+            'LAYOUT', 'APARTMENT', 'APARTMENTS', 'APPARTMENT', 'VILLAGE', 'VILLA', 'PLOT', 'TOWN',
+            'RESIDENCIAL', 'RESIDENTIAL', 'EXTENTION', 'EXTENCTION', 'EXTENSION', 'THE', 'BY', 'AND', 'NEW',
+            'PROJECT', 'PROJECTS', 'PRAJECTS', 'PROPERTY', 'PROPERTIES', 'DEVELOPER', 'DEVELOPERS',
+            'BUILDER', 'BUILDERS', 'PRIVATE', 'PVT', 'LIMITED', 'LTD', 'LLP', 'MS', 'OPC')
+    )
+);
+
+-- 1 for equal words, else edit similarity; words under 4 letters must be equal, and
+-- anything under 0.7 counts as different.
+CREATE OR REPLACE MACRO token_similarity(a, b) AS (
+    CASE
+        WHEN a = b THEN 1.0
+        WHEN least(length(a), length(b)) < 4 THEN 0.0
+        WHEN 1 - damerau_levenshtein(a, b) / greatest(length(a), length(b)) >= 0.7
+            THEN 1 - damerau_levenshtein(a, b) / greatest(length(a), length(b))
+        ELSE 0.0
+    END
+);
+
+-- Layouts and projects named in the Hoskote gazette. The row's own village name (in any close
+-- spelling), and the town villages Dandupalya and Varadapura, are dropped from the tokens.
+CREATE OR REPLACE VIEW v_hoskote_layouts AS
+WITH named AS (
+    SELECT
+        g.location_id, l.hobli, l.village_canonical, g.raw_serial_no,
+        any_value(trim(regexp_replace(g.survey_or_road_band, '[\s(]+$', ''))) AS layout_name,
+        list_sort(list(DISTINCT g.land_category))                              AS land_categories,
+        max(g.rate_per_sqft) FILTER (g.land_category LIKE 'SITE%')             AS site_rate_sqft
+    FROM guidance_values g
+    JOIN v_corridor_tags t USING (gv_id)
+    JOIN locations_crosswalk l ON l.location_id = g.location_id
+    WHERE g.sro_name = 'Hoskote' AND NOT g.is_catchall_band AND NOT t.is_road_band AND NOT t.industrial
+    GROUP BY ALL
+)
+SELECT
+    n.*,
+    list_filter(project_tokens(layout_name), lambda t: NOT list_bool_or(list_transform(
+            string_split_regex(upper(n.village_canonical || ' HOSKOTE DANDUPALYA VARADAPURA'), '[^A-Z]+'),
+            lambda v: length(v) >= 5 AND token_similarity(v, t) >= 0.7))) AS tokens
+FROM named n;
+
+-- Gazette layout <-> K-RERA project, by name only: K-RERA has no village field, so even an
+-- exact match does not prove the location. Scores under 0.70 are never returned.
+--   EXACT_NORMALIZED       same name once spacing, phase and filler words are removed
+--   PROJECT_PLUS_PROMOTER  all project words are in the layout name, the rest name the promoter
+--   FUZZY_TOKENS           spelling-tolerant share of words in common
+CREATE OR REPLACE VIEW v_hoskote_layout_rera_match AS
+WITH r AS (
+    SELECT *, project_tokens(project_name) AS ptokens, project_tokens(promoter_name) AS rtokens
+    FROM rera_projects WHERE taluk = 'Hoskote'
+), scored AS (
+    SELECT
+        a.*, r.* EXCLUDE (taluk, district),
+        array_to_string(a.tokens, '') = array_to_string(r.ptokens, '') AS exact_name,
+        (list_sum(list_transform(a.tokens, lambda x: list_max(list_transform(r.ptokens, lambda y: token_similarity(x, y)))))
+       + list_sum(list_transform(r.ptokens, lambda y: list_max(list_transform(a.tokens, lambda x: token_similarity(x, y))))))
+            / (len(a.tokens) + len(r.ptokens))                         AS token_score,
+        list_bool_and(list_transform(r.ptokens, lambda y: list_contains(a.tokens, y)))
+            AND len(a.tokens) > len(r.ptokens)
+            AND list_bool_and(list_transform(
+                list_filter(a.tokens, lambda x: NOT list_contains(r.ptokens, x)),
+                lambda x: list_bool_or(list_transform(r.rtokens, lambda y: token_similarity(x, y) >= 0.7))
+            ))                                                         AS plus_promoter
+    FROM v_hoskote_layouts a CROSS JOIN r
+    WHERE len(a.tokens) > 0 AND len(r.ptokens) > 0
+), best AS (
+    SELECT
+        *,
+        CASE WHEN exact_name THEN 'EXACT_NORMALIZED'
+             WHEN plus_promoter THEN 'PROJECT_PLUS_PROMOTER'
+             ELSE 'FUZZY_TOKENS' END                                   AS match_method,
+        round(CASE WHEN exact_name THEN 1.0
+                   WHEN plus_promoter THEN greatest(token_score, 0.9)
+                   ELSE least(token_score, 0.99) END, 3)               AS match_score
+    FROM scored
+    WHERE exact_name OR plus_promoter OR token_score >= 0.70
+    QUALIFY match_score = max(match_score) OVER (PARTITION BY raw_serial_no)
+), reasons AS (
+    SELECT
+        *,
+        count(*) OVER (PARTITION BY raw_serial_no)                     AS candidates,
+        list_filter([
+            CASE WHEN match_method <> 'EXACT_NORMALIZED' THEN 'name_not_identical' END,
+            CASE WHEN regexp_matches(upper(project_name), '\S\s*\b(PHASE|BLOCK|PH\d)|[\s-](\d+|II|III|IV)\s*$')
+                 THEN 'rera_name_has_phase_or_block' END,
+            CASE WHEN count(*) OVER (PARTITION BY raw_serial_no) > 1 THEN 'several_registrations' END,
+            CASE WHEN is_plotted = list_contains(land_categories, 'APARTMENT_SBUA') AND len(land_categories) = 1
+                 THEN 'project_type_differs' END
+        ], lambda x: x IS NOT NULL)                                    AS review_reasons
+    FROM best
+)
+SELECT
+    location_id, hobli, village_canonical, raw_serial_no, layout_name, land_categories, site_rate_sqft,
+    rera_id, project_name, promoter_name, project_type,
+    match_method, match_score, candidates,
+    len(review_reasons) > 0                                            AS needs_manual_review,
+    array_to_string(review_reasons, ';')                               AS review_reason,
+    status,
+    revised_completion_date > original_completion_date                 AS extended,
+    delay_months,
+    revised_completion_date,
+    revised_completion_date < raw_source_date
+        AND NOT COALESCE(revised_completion_date > original_completion_date, FALSE) AS past_due_unextended,
+    -- TRUE also for extended projects whose extended date is over.
+    revised_completion_date < raw_source_date                          AS latest_date_passed,
+    raw_source_date
+FROM reasons;
+
+-- Mandya municipal wards, including an empty row for Ward 8.
+CREATE OR REPLACE VIEW v_mandya_ward_summary AS
+SELECT
+    w.ward_no,
+    count(g.raw_rate_value)                              AS priced_rows,
+    min(g.rate_per_sqft)                                 AS min_rate_sqft,
+    median(g.rate_per_sqft)                              AS median_rate_sqft,
+    max(g.rate_per_sqft)                                 AS max_rate_sqft,
+    count(*) FILTER (g.needs_manual_review)              AS flagged_rows,
+    CASE WHEN count(g.gv_id) = 0
+         THEN 'Absent in source: the gazette skips Sl. 550-648' END AS source_note
+FROM (SELECT unnest(range(1, 36)) AS ward_no) w
+LEFT JOIN guidance_values g ON g.sro_name = 'Mandya' AND g.ward_or_hobli = 'Ward ' || w.ward_no
+GROUP BY 1;

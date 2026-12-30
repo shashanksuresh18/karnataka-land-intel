@@ -76,11 +76,33 @@ Both parsers can be re-run safely. Each replaces its own SRO's rows and never ov
   Use `v_guidance_land` for land only.
 - Mandya coverage is the city wards only. The gazette file has no Mandya rural rates.
 
+## Add your own prices and notes
+
+Fill in copies of the templates in `data/ground_truth/` (see the README there), then run
+`pipelines\06_load_ground_truth.py`. Files may hold broker names, so think before committing them.
+
+## Look up a parcel
+
+```powershell
+.venv\Scripts\python pipelines\07_lookup_parcel.py --taluk hoskote --village Alappanahalli --survey 25 `
+    --area 20 --unit gunta --category AGRICULTURAL --price 7500000
+```
+
+- Read-only: nothing you type is saved. `--help` lists every option.
+- A village name found in two hoblis stops with a list; add `--hobli`.
+- For Mandya, `--village` takes a ward or road name, and `--hobli "Ward 1"` narrows a road.
+- It never returns `POTENTIALLY_UNDERVALUED`: the database holds no verified legal checks yet.
+
 ## Other tables and views
 
-Empty so far: `registered_transactions`, `asking_prices`, `ground_truth_notes`, `infra_catalysts`.
+Empty until you add CSV files: `registered_transactions`, `asking_prices`, `ground_truth_notes`, `infra_catalysts`.
 Full definitions are in `sql/01_schema.sql`.
 
+- `v_corridor_tags`: highways, main roads and industrial areas named in each gazette row
+- `v_hoskote_village_matrix`: one row per village: base and road rates, site rates, ratios, missing data
+- `v_hoskote_layout_rera_match`: gazette layouts matched to K-RERA projects by name only
+  (the snapshot has no village and no completion status, so a past-due project may be finished)
+- `v_mandya_ward_summary`: rates per ward
 - `v_guidance_land`: priced land rows, without apartments and villas
 - `v_closing_cost_rates`: rates effective 2025-08-31 (7.60% urban or municipal, 7.65% Gram Panchayat)
 - `closing_cost(declared, guidance, jurisdiction)`: `SELECT * FROM closing_cost(5000000, 6000000, 'URBAN')`

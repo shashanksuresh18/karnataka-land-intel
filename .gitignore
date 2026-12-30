@@ -6,3 +6,7 @@ __pycache__/
 *.pyc
 *.png
 .DS_Store
+
+# Personal quotes & ground truth (keep templates tracked)
+data/ground_truth/*.csv
+!data/ground_truth/*_template.csv

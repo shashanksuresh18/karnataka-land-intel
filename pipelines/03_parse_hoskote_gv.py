@@ -36,8 +36,8 @@ KANNADA_HOBLIS = {"¸ÀÆ°¨É¯É": "Sulibele"}
 UNIT_PENDING = "farmland_unit_pending_pp_1_168"
 
 # Gazette defects found by reading the document; see CLAUDE.md.
-KNOWN_DUPLICATE_BANDS = {217, 218, 297, 298, 350, 351, 385, 386, 674, 675, 757, 758,
-                         815, 816, 911, 912}
+# Sl. 297/298 and 757/758 are not listed: each pair names two different highways.
+KNOWN_DUPLICATE_BANDS = {217, 218, 350, 351, 385, 386, 674, 675, 815, 816, 911, 912}
 # Sl. 823 is Alagondanahalli's base row (its Kannada cell says so), but its English cell
 # is a copy of Sl. 822, the Attivatta NH-4 row.
 COPIED_ENGLISH_CELL = {823: "Alagondanahalli"}

@@ -97,9 +97,9 @@
   - **Columns:** `dry, wet, garden, gramatana_site, approved_site, apartment, villa_plot`. The dry-land header (`ಖುಷ್ಕಿ`, legacy `RÄ¶Ì`) is present on printed p. 177.
   - **Units:** NOT printed on any rural page. Farmland columns are parsed provisionally as **Rs lakh/acre** (`needs_manual_review = TRUE`, `review_reason = 'farmland_unit_pending_pp_1_168'`). Site columns are read as Rs/sqm, as printed on p. 169 for the Town table.
   - **Gazette-level defects (do NOT auto-"fix" silently):** Normalize legacy range token `jAzÀ` (`ರಿಂದ` → `to`) and strip stray non-Kannada glyphs (e.g., Telugu `ಮೊఖ్య`) only into cleaned fields while keeping raw text verbatim. Flag `needs_manual_review = TRUE` with `review_reason` on:
-    - Row 823: `Alagondanahalli`'s base row (per its Kannada cell), but the whole English cell, name and survey numbers, is copied from Row 822 (Attivatta NH-4).
-    - Inverted/anomalous agri rates (`dry > wet` or `wet > garden`, or Main Rd < base): inverted `332, 611, 696, 817, 839`; road below village base `660, 731, 740`. (`741/742` are normal; the drop is `739/740`.)
-    - Duplicate road bands for the same village: Sl. 217/218, 297/298, 350/351, 385/386, 674/675, 757/758, 815/816, 911/912.
+    - **Sl. 822/823 is the only known English-Kannada mismatch.** Row 823: `Alagondanahalli`'s base row (per its Kannada cell), but the whole English cell, name and survey numbers, is copied from Row 822 (Attivatta NH-4).
+    - Inverted/anomalous agri rates (`dry > wet` or `wet > garden`, or Main Rd < base): inverted `332, 611, 696, 817, 839`; road below village base `660, 731, 740`. (`741/742`, Mothakadahalli, are normal: English and Kannada cells agree and rates rise 50 → 70. The drop is `739/740`, Mumynahosahalli, 70 → 50.)
+    - Duplicate road bands for the same village: Sl. 217/218, 350/351, 385/386, 674/675, 815/816, 911/912. **Not duplicates:** `297/298` and `757/758` name different highways (NH-207 vs. NH-4).
     - Preserve verbatim gazette spellings (e.g., `Edipise Apartment`, `Forestight Encleve`) as aliases.
     - Known cross-hobli duplicate village names (e.g., `Bisanahalli`: Nandagudi Sl. 717 vs. Jadigenahalli Sl. 927; plus `Muthsandra`, `Shivanapura`, `Tharabahalli`, `Gullakayipura`, `Doddadenahalli`, etc.).
 

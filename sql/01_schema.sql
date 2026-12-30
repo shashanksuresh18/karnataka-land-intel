@@ -141,3 +141,30 @@ CREATE TABLE IF NOT EXISTS infra_catalysts (
     verified_date  DATE,
     notes          VARCHAR
 );
+
+-- Milestone 3 additions: raw values as typed in the CSV files, and which file a row came from.
+-- 06_load_ground_truth.py only replaces rows that have a source_file.
+ALTER TABLE registered_transactions ADD COLUMN IF NOT EXISTS is_outlier BOOLEAN;
+ALTER TABLE registered_transactions ADD COLUMN IF NOT EXISTS notes VARCHAR;
+ALTER TABLE registered_transactions ADD COLUMN IF NOT EXISTS raw_location VARCHAR;
+ALTER TABLE registered_transactions ADD COLUMN IF NOT EXISTS location_note VARCHAR;
+ALTER TABLE registered_transactions ADD COLUMN IF NOT EXISTS source_file VARCHAR;
+
+ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS raw_area DOUBLE;
+ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS raw_area_unit VARCHAR;
+ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS road_width_ft DOUBLE;
+ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS approval_claimed VARCHAR;
+ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS raw_location VARCHAR;
+ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS location_note VARCHAR;
+ALTER TABLE asking_prices ADD COLUMN IF NOT EXISTS source_file VARCHAR;
+
+ALTER TABLE ground_truth_notes ADD COLUMN IF NOT EXISTS raw_quoted_rate DOUBLE;
+ALTER TABLE ground_truth_notes ADD COLUMN IF NOT EXISTS raw_quoted_unit VARCHAR;
+ALTER TABLE ground_truth_notes ADD COLUMN IF NOT EXISTS is_outlier BOOLEAN;
+ALTER TABLE ground_truth_notes ADD COLUMN IF NOT EXISTS raw_location VARCHAR;
+ALTER TABLE ground_truth_notes ADD COLUMN IF NOT EXISTS location_note VARCHAR;
+ALTER TABLE ground_truth_notes ADD COLUMN IF NOT EXISTS source_file VARCHAR;
+
+ALTER TABLE infra_catalysts ADD COLUMN IF NOT EXISTS hobli_list VARCHAR;
+ALTER TABLE infra_catalysts ADD COLUMN IF NOT EXISTS expected_year INTEGER;
+ALTER TABLE infra_catalysts ADD COLUMN IF NOT EXISTS source_file VARCHAR;
