@@ -6,7 +6,6 @@ import duckdb
 
 from landdb import ASKING_DATE, DB, ROOT, STALE_DAYS
 
-sys.stdout.reconfigure(encoding="utf-8")
 OUT = ROOT / "reports" / "hoskote_screening_brief.md"
 MATURE_BASE_LAKH = 90  # 2017-18 dry rate per acre from which a village counts as mature
 TOP = 10
@@ -51,12 +50,57 @@ def tie_note(ranked: list[dict], metric: str) -> list[str]:
     return [f"**Tie at the cut-off:** equal to rank {TOP}, left out only by alphabetical order: {places(left_out)}.", ""]
 
 
-def laggards(con, risk_hoblis: set[str]) -> tuple[list[str], list[dict]]:
-    pool = rows(con, f"""
+# The functions down to asking_rows() are shared with app.py.
+def laggard_pool(con) -> list[dict]:
+    """Highway villages below their hobli median, furthest behind first. Mature ones included."""
+    return rows(con, f"""
         SELECT *, list_filter(corridor_tags, lambda x: x IN {HIGHWAYS}) AS highways
         FROM v_hoskote_gv_velocity
         WHERE list_has_any(corridor_tags, {HIGHWAYS}) AND vs_hobli_median_pct < 0
         ORDER BY round(vs_hobli_median_pct, 6), hobli, village_canonical""")
+
+
+def site_growth(con) -> list[dict]:
+    return rows(con, """
+        SELECT * FROM v_hoskote_gv_velocity WHERE approved_site_cagr_6yr IS NOT NULL
+        ORDER BY round(approved_site_cagr_6yr, 6) DESC, hobli, village_canonical""")
+
+
+def plotted_matches(con) -> list[dict]:
+    return rows(con, """
+        SELECT m.*, n.villages AS villages_for_id
+        FROM v_hoskote_plotted_rera_match m
+        JOIN (SELECT rera_id, count(DISTINCT location_id) AS villages
+              FROM v_hoskote_plotted_rera_match GROUP BY 1) n USING (rera_id)
+        ORDER BY hobli, village_canonical, project_name, rera_id""")
+
+
+def catalyst_rows(con) -> tuple[list[dict], set[str]]:
+    """Hoskote catalysts, and the hoblis whose notes carry an acquisition risk."""
+    infra = rows(con, "SELECT * FROM infra_catalysts WHERE taluk = 'Hoskote' ORDER BY status, name")
+    return infra, {h.strip() for c in infra if "ACQUISITION RISK" in (c["notes"] or "")
+                   for h in (c["hobli_list"] or "").split(";") if h.strip()}
+
+
+def asking_rows(con, today: date) -> list[dict]:
+    """v_asking_vs_guidance with each listing's age: usable and fresh first, outliers last."""
+    data = rows(con, f"""
+        SELECT v.*, a.listing_date, a.source, {ASKING_DATE} AS dated
+        FROM v_asking_vs_guidance v JOIN asking_prices a USING (listing_id)""")
+    for r in data:
+        r["age"] = (today - r["dated"]).days if r["dated"] else None
+        r["stale"] = r["age"] is not None and r["age"] > STALE_DAYS
+        r["fresh"] = r["listing_date"] is not None and not r["stale"]
+        r["label"] = "**STALE**" if r["stale"] else "FRESH" if r["fresh"] else "AGE UNKNOWN"
+        if r["is_outlier"]:
+            r["label"] += " **OUTLIER**"
+    data.sort(key=lambda r: (bool(r["is_outlier"]), r["stale"], not r["fresh"], r["ask_to_base_multiple"] or 1e9,
+                             r["listing_id"]))
+    return data
+
+
+def laggards(con, risk_hoblis: set[str]) -> tuple[list[str], list[dict]]:
+    pool = laggard_pool(con)
     mature = [r for r in pool if r["dry_2017_lakh"] >= MATURE_BASE_LAKH]
     ranked = [r for r in pool if r["dry_2017_lakh"] < MATURE_BASE_LAKH]
     top = ranked[:TOP]
@@ -80,17 +124,10 @@ def laggards(con, risk_hoblis: set[str]) -> tuple[list[str], list[dict]]:
 
 
 def velocity(con, risk_hoblis: set[str]) -> tuple[list[str], list[dict], list[dict]]:
-    ranked = rows(con, """
-        SELECT * FROM v_hoskote_gv_velocity WHERE approved_site_cagr_6yr IS NOT NULL
-        ORDER BY round(approved_site_cagr_6yr, 6) DESC, hobli, village_canonical""")
+    ranked = site_growth(con)
     rank = {r["location_id"]: i for i, r in enumerate(ranked, 1)}
     cagr = {r["location_id"]: r["approved_site_cagr_6yr"] for r in ranked}
-    matches = rows(con, """
-        SELECT m.*, n.villages AS villages_for_id
-        FROM v_hoskote_plotted_rera_match m
-        JOIN (SELECT rera_id, count(DISTINCT location_id) AS villages
-              FROM v_hoskote_plotted_rera_match GROUP BY 1) n USING (rera_id)
-        ORDER BY hobli, village_canonical, project_name, rera_id""")
+    matches = plotted_matches(con)
     by_village: dict[str, list[dict]] = {}
     for m in matches:
         by_village.setdefault(m["location_id"], []).append(m)
@@ -135,18 +172,7 @@ def velocity(con, risk_hoblis: set[str]) -> tuple[list[str], list[dict], list[di
 
 
 def asking(con, today: date) -> tuple[list[str], list[dict]]:
-    data = rows(con, f"""
-        SELECT v.*, a.listing_date, a.source, {ASKING_DATE} AS dated
-        FROM v_asking_vs_guidance v JOIN asking_prices a USING (listing_id)""")
-    for r in data:
-        r["age"] = (today - r["dated"]).days if r["dated"] else None
-        r["stale"] = r["age"] is not None and r["age"] > STALE_DAYS
-        r["fresh"] = r["listing_date"] is not None and not r["stale"]
-        r["label"] = "**STALE**" if r["stale"] else "FRESH" if r["fresh"] else "AGE UNKNOWN"
-        if r["is_outlier"]:
-            r["label"] += " **OUTLIER**"
-    data.sort(key=lambda r: (bool(r["is_outlier"]), r["stale"], not r["fresh"], r["ask_to_base_multiple"] or 1e9,
-                             r["listing_id"]))
+    data = asking_rows(con, today)
     below = [r for r in data if r["ask_to_base_multiple"] is not None and r["ask_to_base_multiple"] < 1]
     out = [
         "## 3. Asking price against guidance", "",
@@ -241,11 +267,10 @@ def gaps(con, asks: list[dict]) -> tuple[list[str], dict]:
 
 
 def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
     today = date.today()
     con = duckdb.connect(str(DB), read_only=True)
-    infra = rows(con, "SELECT * FROM infra_catalysts WHERE taluk = 'Hoskote' ORDER BY status, name")
-    risk_hoblis = {h.strip() for c in infra if "ACQUISITION RISK" in (c["notes"] or "")
-                   for h in (c["hobli_list"] or "").split(";") if h.strip()}
+    infra, risk_hoblis = catalyst_rows(con)
     s1, lag = laggards(con, risk_hoblis)
     s2, fast, matches = velocity(con, risk_hoblis)
     s3, asks = asking(con, today)

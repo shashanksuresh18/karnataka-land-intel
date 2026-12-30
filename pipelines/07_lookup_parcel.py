@@ -288,7 +288,8 @@ def legal_check(con, a, location_ids: list[str]) -> dict | None:
     return next((r for r in rows if parcel_key(r["survey_or_project"]) in wanted), None)
 
 
-def legal_section(con, a, check: dict | None) -> None:
+def legal_section(con, a, check: dict | None) -> list[dict]:
+    """Print the required checks and return them; state is True, False (failed) or None (not done)."""
     if check:
         print(f"Checked {check['checked_date']}: {check['survey_or_project']}, score "
               f"{check['legal_readiness_score']:.0f}/100, threshold {'MET' if check['meets_category_threshold'] else 'NOT MET'}")
@@ -296,14 +297,16 @@ def legal_section(con, a, check: dict | None) -> None:
     else:
         print("Score 0/100, threshold NOT MET: no check on file for this parcel and category"
               + ("" if a.survey or a.project else " (give --survey or --project to match one)"))
-    missing = []
+    missing, steps = [], []
     for name, label in con.execute("SELECT check_name, label FROM v_legal_requirements WHERE land_category = ? "
                                    "ORDER BY step", [a.category]).fetchall():
         state = check and check[name]
         print(f"  [{'x' if state else '!' if state is False else ' '}] {label}{' - FAILED' if state is False else ''}")
+        steps.append({"label": label, "state": state})
         if not state:
             missing.append(name)
     print(f"missing_checks: {'; '.join(missing) or 'none'}")
+    return steps
 
 
 def valuation(price: float | None, low: float | None, high: float | None, tiers: dict, flagged: bool,
@@ -349,7 +352,7 @@ def valuation(price: float | None, low: float | None, high: float | None, tiers:
     return band, why, "LOW", "comparables are older than 24 months"
 
 
-def parse_args() -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(description="Look up one parcel. Read-only; not title clearance.")
     p.add_argument("--taluk", required=True, type=str.lower, choices=["hoskote", "mandya"])
     p.add_argument("--village", required=True, help="village; for Mandya a ward ('Ward 1') or a road name")
@@ -362,7 +365,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--price", type=float, help="rupees")
     p.add_argument("--price-unit", choices=["total", "sqft", "acre", "gunta"], default="total")
     p.add_argument("--jurisdiction", choices=["urban", "gp"], help="if omitted, both rates are shown when unknown")
-    a = p.parse_args()
+    a = p.parse_args(argv)
     if not 0 < a.area < float("inf") or (a.price is not None and not 0 < a.price < float("inf")):
         p.error("--area and --price must be above zero")
     if a.taluk == "hoskote" and a.survey and not re.fullmatch(r"\s*\d+\s*(/\s*[\w/]+)?\s*", a.survey):
@@ -370,11 +373,13 @@ def parse_args() -> argparse.Namespace:
     return a
 
 
-def main() -> int:
-    sys.stdout.reconfigure(encoding="utf-8")
-    a = parse_args()
-    con = duckdb.connect(str(DB), read_only=True)
+def report(con, a) -> tuple[int, dict]:
+    """Print the full report. Return the exit code and the same figures as data, for app.py.
+
+    0: done. 1: place not found. 2: ambiguous, see "matches".
+    """
     notes: list[str] = []
+    out: dict = {"notes": notes, "matches": []}
     place = None
 
     if a.taluk == "hoskote":
@@ -382,8 +387,9 @@ def main() -> int:
         if len(matches) != 1:
             for problem in problems:
                 print(problem)
+            out["matches"] = matches
             if not matches:
-                return 1
+                return 1, out
             print(f"AMBIGUOUS: '{a.village}' is in {len(matches)} places. Re-run with --hobli.")
             for m in matches:
                 rates = con.execute(
@@ -393,7 +399,7 @@ def main() -> int:
                     if rates and None not in rates[0] else ""
                 print(f"  --hobli \"{m['hobli']}\"  ({m['village']}){detail}")
             print("No value was calculated.")
-            return 2
+            return 2, out
         place = matches[0]
         if place["method"] != "EXACT":
             notes.append(f"'{a.village}' matched to {place['village']} by {place['method']}: confirm")
@@ -408,7 +414,7 @@ def main() -> int:
             print(f"No Mandya rate for '{a.village}'. Only city wards 1-7 and 9-35 are loaded, no rural villages.")
             for note in notes:
                 print(f"- {note}")
-            return 1
+            return 1, out
 
     sqft = a.area * SQFT_PER[a.unit]
     guntas = sqft / SQFT_PER["gunta"]
@@ -421,7 +427,7 @@ def main() -> int:
     pct = statutory(con, a, guntas, notes)
 
     heading("Guidance value")
-    values, shown = [], set()
+    values, shown, bands = [], set(), []
     for r in rows:
         if r["raw_serial_no"] + r["gv_id"][:3] not in shown:
             shown.add(r["raw_serial_no"] + r["gv_id"][:3])
@@ -435,6 +441,10 @@ def main() -> int:
         if value is not None:
             values.append(value)
         unit = "lakh/acre (assumed unit)" if r["land_category"] in FARM else "per sqm"
+        bands.append({"serial": r["raw_serial_no"], "page": r["page_no"], "place": r["ward_or_hobli"],
+                      "band": "general village rate" if r["is_catchall_band"] else r["survey_or_road_band"],
+                      "land": r["land_category"], "rate": r["raw_rate_value"], "unit": unit, "parcel_value": value,
+                      "review": r["review_reason"] if r["needs_manual_review"] else None})
         print(f"  {r['land_category']}: {r['raw_rate_value']:,.0f} {unit} -> parcel {money(value)}"
               + (f" | REVIEW: {r['review_reason']}" if r["needs_manual_review"] else ""))
     if not rows:
@@ -445,6 +455,9 @@ def main() -> int:
     print(f"Parcel guidance value: {span(low, high)}")
     for note in notes:
         print(f"- {note}")
+
+    out |= {"where": where, "sqft": sqft, "declared": declared, "bands": bands, "low": low, "high": high,
+            "closing": [], "tax_flag": None}
 
     heading("Closing cost and tax flag")
     if declared is None:
@@ -458,6 +471,7 @@ def main() -> int:
         for kind in kinds:
             rate = float(con.execute("SELECT total_rate FROM v_closing_cost_rates WHERE jurisdiction_type = ?",
                                      [kind]).fetchall()[0][0])
+            out["closing"].append({"jurisdiction": kind, "rate": rate, "low": min(bases) * rate, "high": max(bases) * rate})
             print(f"{kind} {rate:.2%} on the higher of price and guidance: "
                   f"{span(min(bases) * rate, max(bases) * rate)}")
         if not values:
@@ -467,6 +481,7 @@ def main() -> int:
         if values:
             gap = f"guidance is {span(low - declared, high - declared, lambda v: f'Rs {v / 1e5:+,.2f} lakh')} against price"
             verdict = "NO" if not over else "YES" if over == len(values) else f"YES for {over} of {len(values)} rates"
+            out["tax_flag"] = verdict
             print(f"Income-tax safe-harbour flag: {verdict} ({gap}; limit {money(limit)}). Ask a CA; not tax advice.")
         print("Rates effective 2025-08-31. Re-check the notification before a real transaction.")
 
@@ -488,7 +503,7 @@ def main() -> int:
 
     heading("Legal readiness")
     check = legal_check(con, a, location_ids)
-    legal_section(con, a, check)
+    steps = legal_section(con, a, check)
 
     heading("Valuation")
     flagged = any(r["needs_manual_review"] for r in rows) or not rows
@@ -499,7 +514,16 @@ def main() -> int:
     print(f"Confidence: {confidence} ({because})")
     print(f"Guidance date: {', '.join(sorted({str(r['effective_date']) for r in rows})) or 'none'}")
     print("Risk indicator only, not title clearance.")
-    return 0
+    out |= {"tiers": tiers, "check": check, "legal_steps": steps, "valuation": band, "valuation_why": why,
+            "confidence": confidence, "confidence_why": because}
+    return 0, out
+
+
+def main() -> int:
+    sys.stdout.reconfigure(encoding="utf-8")
+    a = parse_args()
+    with duckdb.connect(str(DB), read_only=True) as con:
+        return report(con, a)[0]
 
 
 if __name__ == "__main__":

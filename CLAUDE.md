@@ -13,7 +13,9 @@
      - Hoblis: Kasaba, Basaralu, Keragodu (alias: Keregodu), Dudda, Kothathi
      - Planning Authority: Mandya Urban Development Authority (`MUDA_MANDYA`, `mandya.uda.gov.in` — NEVER confuse with Mysuru's MUDA).
 - **Schema Scope:** Must support all Karnataka districts (`district -> taluk -> hobli -> village -> sro`) for lazy expansion later. Load K-RERA statewide for macro/delay context, but focus pricing, SRO parsing, and comps tightly on Hoskote and Mandya taluks.
-- **STRICT RULE:** Data pipeline and verification first. Do NOT build any frontend, React, FastAPI, or Streamlit UI until explicitly instructed.
+- **UI rule (Milestone 6B+):** Data pipeline and verification first. A **local-only Streamlit UI** (`app.py`) is permitted. No cloud deployment, no paid APIs, no React, FastAPI or other UI or server unless explicitly instructed.
+  - The UI never writes to DuckDB: one short-lived `read_only=True` connection per query, never a persistent one, so loaders can still run.
+  - No valuation maths in `app.py`: it calls `pipelines/07_lookup_parcel.py` and `pipelines/10_generate_screening_brief.py`, and reads existing views.
 
 ## Tech Stack
 - Python 3.11+, local virtual environment (`.venv`).
@@ -32,6 +34,7 @@
 - `data/ground_truth/` — CSV/YAML of manual broker quotes, asking captures & site visits
 - `pipelines/` — modular, idempotent Python ingestion & verification scripts
 - `sql/` — schema DDL and analytical SQL views
+- `app.py` — local-only, read-only Streamlit dashboard (settings in `.streamlit/config.toml`)
 
 ## Unit Conversion Rules (NEVER Approximate)
 - `1 acre = 40 guntas = 4,046.86 sq m = 43,560 sq ft`

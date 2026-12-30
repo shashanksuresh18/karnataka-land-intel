@@ -6,7 +6,7 @@ Local DuckDB stack. Scope and rules are in `CLAUDE.md`. Outputs are risk indicat
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\python -m pip install duckdb pyarrow pandas pdfplumber pymupdf requests huggingface_hub
+.venv\Scripts\python -m pip install duckdb pyarrow pandas pdfplumber pymupdf requests huggingface_hub streamlit
 ```
 
 ## Load and verify K-RERA
@@ -106,6 +106,19 @@ Fill in copies of the templates in `data/ground_truth/` (see the README there), 
 
 Read-only on the database. Overwrites `reports/hoskote_screening_brief.md`, which Git ignores because it quotes your
 asking prices. The date is inside the file. It lists leads to check, never valuations.
+
+## Dashboard
+
+From the project folder (so `.streamlit/config.toml` applies):
+
+```powershell
+.venv\Scripts\activate
+streamlit run app.py
+```
+
+Opens at http://localhost:8501; Ctrl+C stops it. Reachable from this computer only, and read-only on the database.
+Tabs: Hoskote screener, asking vs. guidance, parcel lookup, catalysts and data gaps.
+You can run the loaders while it is open. Results are cached for 60 seconds; **Refresh Data** clears them at once.
 
 ## Other tables and views
 

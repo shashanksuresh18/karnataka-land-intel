@@ -1,0 +1,10 @@
+# Local only: reachable from this computer, no usage statistics sent.
+[server]
+address = "localhost"
+
+[browser]
+gatherUsageStats = false
+
+# Hides the Deploy button.
+[client]
+toolbarMode = "minimal"
