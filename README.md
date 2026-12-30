@@ -98,6 +98,15 @@ Fill in copies of the templates in `data/ground_truth/` (see the README there), 
 - `POTENTIALLY_UNDERVALUED` needs all legal checks for the category recorded as verified, plus 5 or more
   comparable prices. See `data/ground_truth/README.md`.
 
+## Screening brief
+
+```powershell
+.venv\Scripts\python pipelines\10_generate_screening_brief.py
+```
+
+Read-only on the database. Overwrites `reports/hoskote_screening_brief.md`, which Git ignores because it quotes your
+asking prices. The date is inside the file. It lists leads to check, never valuations.
+
 ## Other tables and views
 
 Empty until you add CSV files: `registered_transactions`, `asking_prices`, `ground_truth_notes`, `infra_catalysts`,
@@ -109,6 +118,7 @@ Full definitions are in `sql/01_schema.sql`.
 - `v_hoskote_layout_rera_match`: gazette layouts matched to K-RERA projects by name only
   (the snapshot has no village and no completion status, so a past-due project may be finished)
 - `v_hoskote_plotted_rera_match`: the same without apartments; Mixed Development is marked in `rera_land_basis`
+- `v_asking_vs_guidance`: farmland asking prices as multiples of village dry rates, base and best road
 - `v_mandya_ward_summary`: rates per ward
 - `v_guidance_current`: rows of the latest official gazette
 - `v_hoskote_gv_velocity`: change per village from 2017-18 to 2023-24, against its hobli median

@@ -12,3 +12,6 @@ data/ground_truth/*.csv
 !data/ground_truth/*_template.csv
 
 data/ground_truth/promoter_spv_notes.md
+
+# Generated briefs quote personal asking prices
+reports/

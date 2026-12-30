@@ -246,7 +246,8 @@ SELECT
     a.price_per_acre / 1e5 / m.max_road_dry_lakh_acre           AS ask_to_road_multiple,
     a.road_width_ft,
     a.is_outlier,
-    a.notes
+    a.notes,
+    a.listing_id
 FROM asking_prices a
 LEFT JOIN v_hoskote_village_matrix m USING (location_id)
 WHERE a.land_category = 'AGRICULTURAL';
