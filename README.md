@@ -62,13 +62,17 @@ Normalization (case-insensitive; everything else is only trimmed):
 .venv\Scripts\python pipelines\03_parse_hoskote_gv.py
 .venv\Scripts\python pipelines\04_parse_mandya_municipal_gv.py
 .venv\Scripts\python pipelines\05_verify_gv.py
+.venv\Scripts\python pipelines\08_parse_hoskote_2017_18_gv.py
+.venv\Scripts\python pipelines\09_verify_velocity.py
 ```
 
-Both parsers can be re-run safely. Each replaces its own SRO's rows and never overwrites existing
+The parsers can be re-run safely. Each replaces only its own SRO and year, and never overwrites existing
 `locations_crosswalk` rows. They stop with an error if a page does not match the expected layout.
 `gazette.py` (table reading) and `landdb.py` (database access) are shared helpers.
 
 - One `guidance_values` row is one rate cell. A Hoskote village row gives up to seven.
+- **Read current rates from `v_guidance_current`, not the table.** The table also holds the 2017-18 Hoskote rates,
+  from a third-party copy (`source_tier = 'SECONDARY_COPY'`), used only for the trend views.
 - Filter on `needs_manual_review` and `review_reason` before using a rate.
 - **All Hoskote farmland rates are provisional:** the gazette pages do not print the unit (assumed Rs lakh per acre).
 - `page_no` is the PDF page. `raw_source_row` holds the cells as extracted.
@@ -106,6 +110,9 @@ Full definitions are in `sql/01_schema.sql`.
   (the snapshot has no village and no completion status, so a past-due project may be finished)
 - `v_hoskote_plotted_rera_match`: the same without apartments; Mixed Development is marked in `rera_land_basis`
 - `v_mandya_ward_summary`: rates per ward
+- `v_guidance_current`: rows of the latest official gazette
+- `v_hoskote_gv_velocity`: change per village from 2017-18 to 2023-24, against its hobli median
+- `v_hoskote_hobli_velocity`: the same, summarized per hobli
 - `v_legal_requirements`: legal checks each land category needs
 - `v_guidance_land`: priced land rows, without apartments and villas
 - `v_closing_cost_rates`: rates effective 2025-08-31 (7.60% urban or municipal, 7.65% Gram Panchayat)

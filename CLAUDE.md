@@ -24,6 +24,7 @@
 ## Directory Structure
 - `data/land_intel.duckdb` — single-file database (tables + spatial views)
 - `data/raw/sro_guidance_pdfs/hoskote/` — Hoskote SRO official PDF(s) (`data/raw/sro_guidance_pdfs/hoskote/Hoskote.pdf`)
+- `data/raw/sro_guidance_pdfs/hoskote_2017_18/` — 2017–18 Hoskote rates, third-party copy (`data/raw/sro_guidance_pdfs/hoskote_2017_18/Hosakote_2017_18.pdf`)
 - `data/raw/sro_guidance_pdfs/mandya/` — Mandya SRO official PDF(s) (`data/raw/sro_guidance_pdfs/mandya/Mandya.pdf`)
 - `data/raw/k_rera_parquet/` — downloaded K-RERA Parquet snapshots
 - `data/raw/docs_inbox/` — drop folder for ECs, RTCs, Conversion Orders, 11E sketches, brochures
@@ -95,13 +96,20 @@
   - Serials are clean: Hoskote Town (`Sl. 1–215`, pp. 169–177) and Rural (`Sl. 216–991`): Kasaba (`216–386`, pp. 177–192), Anugondanahalli (`387–481`, pp. 192–198), Sulibele (`482–644`, pp. 198–209), Nandagudi (`645–809`, pp. 209–220), Jadigenahalli (`810–991`, pp. 220–234). Statewide Annexure-3 (`pp. 235–241`) is not parsed.
   - **Missing slice:** Printed pp. 1–168 (Notification + Bengaluru Rural Annexure-1) not in this file.
   - **Columns:** `dry, wet, garden, gramatana_site, approved_site, apartment, villa_plot`. The dry-land header (`ಖುಷ್ಕಿ`, legacy `RÄ¶Ì`) is present on printed p. 177.
-  - **Units:** NOT printed on any rural page. Farmland columns are parsed provisionally as **Rs lakh/acre** (`needs_manual_review = TRUE`, `review_reason = 'farmland_unit_pending_pp_1_168'`). Site columns are read as Rs/sqm, as printed on p. 169 for the Town table.
+  - **Units:** NOT printed on any rural page. Farmland columns are parsed provisionally as **Rs lakh/acre** (`needs_manual_review = TRUE`, `review_reason = 'farmland_unit_pending_pp_1_168_supported_by_2017_18_copy'`; keep the flag until pp. 1–168 are verified). Site columns are read as Rs/sqm, as printed on p. 169 for the Town table.
   - **Gazette-level defects (do NOT auto-"fix" silently):** Normalize legacy range token `jAzÀ` (`ರಿಂದ` → `to`) and strip stray non-Kannada glyphs (e.g., Telugu `ಮೊఖ్య`) only into cleaned fields while keeping raw text verbatim. Flag `needs_manual_review = TRUE` with `review_reason` on:
     - **Sl. 822/823 is the only known English-Kannada mismatch.** Row 823: `Alagondanahalli`'s base row (per its Kannada cell), but the whole English cell, name and survey numbers, is copied from Row 822 (Attivatta NH-4).
-    - Inverted/anomalous agri rates (`dry > wet` or `wet > garden`, or Main Rd < base): inverted `332, 611, 696, 817, 839`; road below village base `660, 731, 740`. (`741/742`, Mothakadahalli, are normal: English and Kannada cells agree and rates rise 50 → 70. The drop is `739/740`, Mumynahosahalli, 70 → 50.)
+    - Inverted/anomalous agri rates (`dry > wet` or `wet > garden`, or Main Rd < base): inverted `332, 611, 696, 817, 839`; road below village base `660, 731, 740`. (`741/742`, Mothakadahalli, are normal: English and Kannada cells agree and rates rise 50 → 70. The drop is `739/740`, Mumynahosahalli, 70 → 50; the 2017–18 copy has 28 → 39, which strongly supports a print swap. Keep the printed values and the flag.)
     - Duplicate road bands for the same village: Sl. 217/218, 350/351, 385/386, 674/675, 815/816, 911/912. **Not duplicates:** `297/298` and `757/758` name different highways (NH-207 vs. NH-4).
     - Preserve verbatim gazette spellings (e.g., `Edipise Apartment`, `Forestight Encleve`) as aliases.
     - Known cross-hobli duplicate village names (e.g., `Bisanahalli`: Nandagudi Sl. 717 vs. Jadigenahalli Sl. 927; plus `Muthsandra`, `Shivanapura`, `Tharabahalli`, `Gullakayipura`, `Doddadenahalli`, etc.).
+- **Hoskote 2017–18 (`data/raw/sro_guidance_pdfs/hoskote_2017_18/Hosakote_2017_18.pdf`, 53 PDF pages, `source_tier = 'SECONDARY_COPY'`):**
+  - Retyped all-English copy from `brai.in`, not the gazette. Text is extractable. Town `Sl. 1–82` (PDF pp. 1–6), villages `Sl. 83–659` (pp. 7–53).
+  - Explicitly states **"Rupees in Lakhs per Acre"** for farmland (p. 7), Rs/sqm for sites, and Rs/sqm of super built-up area for rural apartments and villas.
+  - No effective date is printed, only "2017-18": `effective_date = '2017-04-01'` is provisional.
+  - No hobli headings. Villages follow the 2023–24 order, so hoblis start at `83` Kasaba, `199` Anugondanahalli, `277` Sulibele, `396` Nandagudi, `524` Jadigenahalli.
+  - **Defects:** `Sl. 290`'s survey numbers became the date `01/03/2017` (p. 29); `230` and `432` have blank names; `234`'s name cell is shifted (its rates follow Narayanakere NH-207); `71`'s apartment rate may belong to `72`; `122` is an NH-4 row with a site rate and no farmland rate; `72` and `154` have no rate; `570`'s rate is on an unnumbered line above it (p. 47).
+- **Current vs. historical rows:** Read current rates only through `v_guidance_current` (`fiscal_year = '2023-24'`, `OFFICIAL_GAZETTE`). `SECONDARY_COPY` rows feed only `sql/04_historical_velocity.sql`, never valuation.
 
 ## Valuation & Confidence Scoring Rules
 - **NEVER flag a parcel as "Undervalued" on price alone.**

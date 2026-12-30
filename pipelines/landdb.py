@@ -45,34 +45,37 @@ def _migrate_m2(con: duckdb.DuckDBPyConnection) -> None:
 def connect() -> duckdb.DuckDBPyConnection:
     con = duckdb.connect(str(DB))
     _migrate_m2(con)
-    for script in ("01_schema.sql", "02_views.sql", "03_analytics.sql"):
+    for script in ("01_schema.sql", "02_views.sql", "03_analytics.sql", "04_historical_velocity.sql"):
         con.execute((ROOT / "sql" / script).read_text(encoding="utf-8"))
     return con
 
 
 def load_guidance(sro_name: str, locations: list[dict], rows: list[dict]) -> None:
-    """Replace one SRO's guidance rows in a single transaction.
+    """Replace one SRO's guidance rows for one financial year in a single transaction.
 
     Existing crosswalk rows are kept as they are, so manual additions survive a re-run.
     """
+    (fiscal_year,) = {r["fiscal_year"] for r in rows}
     con = connect()
     con.execute("BEGIN")
     for table, records, verb, conflict in (
         ("locations_crosswalk", locations, "INSERT", "ON CONFLICT (location_id) DO NOTHING"),
         ("guidance_values", rows, "INSERT OR REPLACE", ""),
     ):
+        if not records:
+            continue
         con.register("incoming", pa.Table.from_pylist(records))
         con.execute(f"{verb} INTO {table} BY NAME SELECT * FROM incoming {conflict}")
         con.unregister("incoming")
     con.execute(
-        "DELETE FROM guidance_values WHERE sro_name = ? AND NOT list_contains(?, gv_id)",
-        [sro_name, [r["gv_id"] for r in rows]],
+        "DELETE FROM guidance_values WHERE sro_name = ? AND fiscal_year = ? AND NOT list_contains(?, gv_id)",
+        [sro_name, fiscal_year, [r["gv_id"] for r in rows]],
     )
     con.execute("COMMIT")
     n = con.execute(
-        "SELECT count(*) FROM guidance_values WHERE sro_name = ?", [sro_name]
+        "SELECT count(*) FROM guidance_values WHERE sro_name = ? AND fiscal_year = ?", [sro_name, fiscal_year]
     ).fetchall()[0][0]
     if n != len(rows):
         raise SystemExit(f"Row mismatch: parsed {len(rows)}, table {n}")
-    print(f"Loaded {n} guidance rows and {len(locations)} locations for {sro_name}")
+    print(f"Loaded {n} guidance rows and {len(locations)} locations for {sro_name} {fiscal_year}")
     con.close()

@@ -191,6 +191,7 @@ def build(records: list[dict]) -> tuple[list[dict], list[dict]]:
             "raw_rate_value": rate, "raw_rate_unit": "INR_PER_SQM",
             "rate_per_sqft": per_sqft, "rate_per_acre": per_acre, "is_catchall_band": False,
             "effective_date": EFFECTIVE, "source_pdf": PDF, "page_no": r["page"],
+            "source_tier": "OFFICIAL_GAZETTE", "fiscal_year": "2023-24",
             "parse_confidence": 0.5 if wrapped or r["realigned"] else 1.0,
             "needs_manual_review": bool(reasons), "review_reason": ";".join(reasons) or None,
             "raw_source_row": verbatim(r["raw"]),

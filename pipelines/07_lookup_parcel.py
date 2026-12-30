@@ -70,7 +70,7 @@ def road_words(text: str) -> set[str]:
 
 def guidance_rows(con, location_ids: list[str]) -> list[dict]:
     return dicts(con, """
-        SELECT g.*, t.corridor_tags, t.is_road_band FROM guidance_values g JOIN v_corridor_tags t USING (gv_id)
+        SELECT g.*, t.corridor_tags, t.is_road_band FROM v_guidance_current g JOIN v_corridor_tags t USING (gv_id)
         WHERE list_contains(?, g.location_id) AND g.raw_rate_value IS NOT NULL
         ORDER BY g.gv_id""", [location_ids])
 
@@ -116,7 +116,7 @@ def pick_hoskote(con, a, place: dict, notes: list[str]) -> list[dict]:
 def pick_mandya(con, a, notes: list[str]) -> list[dict]:
     """Mandya has city roads only: match a ward ('Ward 1') or a road name, optionally with --hobli 'Ward 1'."""
     rows = dicts(con, """
-        SELECT g.*, t.corridor_tags, t.is_road_band FROM guidance_values g JOIN v_corridor_tags t USING (gv_id)
+        SELECT g.*, t.corridor_tags, t.is_road_band FROM v_guidance_current g JOIN v_corridor_tags t USING (gv_id)
         WHERE g.sro_name = 'Mandya' AND g.raw_rate_value IS NOT NULL ORDER BY g.raw_serial_no::INT""")
     ward = a.hobli if a.hobli and key(a.hobli).startswith("ward") else None
     asked = re.sub(r"(?i)^mandya city\s+", "", a.village)
@@ -174,6 +174,35 @@ def statutory(con, a, guntas: float, notes: list[str]) -> float | None:
         print("No farmland rate is on file for Mandya, so the guidance value below is a minimum.")
     print("Not added: road (+30/35/50%), corner (+10%) and commercial (+50%) uplifts, which apply only if unlisted.")
     return pct
+
+
+def trend_section(con, place: dict) -> None:
+    """Village change since 2017-18 beside its hobli median. Context only: valuation never reads it."""
+    rows = dicts(con, """
+        SELECT v.*, h.* EXCLUDE (hobli) FROM v_hoskote_gv_velocity v JOIN v_hoskote_hobli_velocity h USING (hobli)
+        WHERE location_id = ?""", [place["location_id"]])
+    if not rows:
+        print("Not available: the trend covers villages, not Hoskote Town.")
+        return
+    r = rows[0]
+    print(f"{'':<22}{'2017-18':>9}{'2023-24':>9}{'change':>9}{'hobli median':>14}")
+    for label, old, new, change in (
+        ("Dry, lakh/acre", "dry_2017_lakh", "dry_2023_lakh", "dry_pct_change"),
+        ("Road dry, lakh/acre", "road_dry_2017_lakh", "road_dry_2023_lakh", "road_dry_pct_change"),
+        ("Gramatana, Rs/sqft", "gramatana_2017_sqft", "gramatana_2023_sqft", "gramatana_pct_change"),
+        ("Approved, Rs/sqft", "approved_site_2017_sqft", "approved_site_2023_sqft", "approved_site_pct_change"),
+    ):
+        cells = [f"{r[c]:,.0f}" if r[c] is not None else "n/a" for c in (old, new)]
+        cells += [f"{r[c]:+.0f}%" if r[c] is not None else "n/a" for c in (change, f"median_{change}")]
+        print(f"{label:<22}{cells[0]:>9}{cells[1]:>9}{cells[2]:>9}{cells[3]:>14}")
+    gap = r["vs_hobli_median_pct"]
+    if gap is not None:
+        print(f"Dry land is {abs(gap):.1f} points {'above' if gap >= 0 else 'below'} the {r['hobli']} hobli median; "
+              f"CAGR {r['dry_cagr_6yr']:.1f}% dry"
+              + (f", {r['approved_site_cagr_6yr']:.1f}% approved site" if r["approved_site_cagr_6yr"] is not None else ""))
+    if r["has_review_flags"]:
+        print(f"REVIEW: {'; '.join(r['review_reasons'])}")
+    print("Guidance values, not market prices. Not used in the valuation below.")
 
 
 def rera_section(con, a, place: dict | None) -> None:
@@ -409,6 +438,10 @@ def main() -> int:
             verdict = "NO" if not over else "YES" if over == len(values) else f"YES for {over} of {len(values)} rates"
             print(f"Income-tax safe-harbour flag: {verdict} ({gap}; limit {money(limit)}). Ask a CA; not tax advice.")
         print("Rates effective 2025-08-31. Re-check the notification before a real transaction.")
+
+    if place:
+        heading("Historical Guidance Trend (2017–18 → 2023–24, secondary copy)")
+        trend_section(con, place)
 
     heading("K-RERA")
     rera_section(con, a, place)

@@ -198,3 +198,10 @@ CREATE TABLE IF NOT EXISTS parcel_legal_checks (
     location_note                VARCHAR,
     source_file                  VARCHAR
 );
+
+-- Milestone 4B: which revision a guidance row belongs to, and how far to trust its source.
+-- source_tier: OFFICIAL_GAZETTE or SECONDARY_COPY. Read current rates through v_guidance_current.
+ALTER TABLE guidance_values ADD COLUMN IF NOT EXISTS source_tier VARCHAR;
+ALTER TABLE guidance_values ADD COLUMN IF NOT EXISTS fiscal_year VARCHAR;
+UPDATE guidance_values SET source_tier = 'OFFICIAL_GAZETTE', fiscal_year = '2023-24'
+WHERE fiscal_year IS NULL AND effective_date = DATE '2023-10-01';

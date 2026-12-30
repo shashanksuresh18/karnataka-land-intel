@@ -41,7 +41,7 @@ def resolve(con, taluk: str, village: str, hobli: str | None = None) -> tuple[li
     method = "EXACT"
     if not found:
         texts = con.execute(
-            "SELECT DISTINCT location_id, raw_village_name FROM guidance_values "
+            "SELECT DISTINCT location_id, raw_village_name FROM v_guidance_current "
             "WHERE raw_village_name IS NOT NULL AND location_id IN "
             "(SELECT location_id FROM locations_crosswalk WHERE taluk = ?)", [taluk]
         ).fetchall()

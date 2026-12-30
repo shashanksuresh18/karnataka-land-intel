@@ -1,3 +1,9 @@
+-- The latest official gazette. Every current-rate view and script reads this, not the table, so
+-- historical rows cannot be counted twice. Change the year here when a new gazette is loaded.
+CREATE OR REPLACE VIEW v_guidance_current AS
+SELECT * FROM guidance_values
+WHERE fiscal_year = '2023-24' AND source_tier = 'OFFICIAL_GAZETTE';
+
 -- Karnataka closing-cost helpers. Rates effective 2025-08-31,
 -- Notification No. RD/46/MNMU/2025, as recorded in CLAUDE.md.
 -- Cess and surcharge are charged on the stamp duty, not on the property value.
@@ -143,7 +149,7 @@ LEFT JOIN v_annexure1_bands b
 -- Priced land rows only: no apartments, villas or gazette headings.
 CREATE OR REPLACE VIEW v_guidance_land AS
 SELECT * EXCLUDE (raw_source_row)
-FROM guidance_values
+FROM v_guidance_current
 WHERE raw_rate_value IS NOT NULL
   AND land_category NOT IN ('APARTMENT_SBUA', 'VILLA_PLOT');
 

@@ -33,7 +33,8 @@ HOBLI_WORD = "ºÉÆÃ§½"
 # The Sulibele heading prints Kannada in the English column too.
 KANNADA_HOBLIS = {"¸ÀÆ°¨É¯É": "Sulibele"}
 
-UNIT_PENDING = "farmland_unit_pending_pp_1_168"
+# The 2017-18 copy prints Rs lakh per acre, but only the missing pp. 1-168 can settle it for 2023-24.
+UNIT_PENDING = "farmland_unit_pending_pp_1_168_supported_by_2017_18_copy"
 
 # Gazette defects found by reading the document; see CLAUDE.md.
 # Sl. 297/298 and 757/758 are not listed: each pair names two different highways.
@@ -243,7 +244,7 @@ def build(records: list[dict]) -> tuple[list[dict], list[dict]]:
                 "is_catchall_band": r["base"], "effective_date": EFFECTIVE, "source_pdf": PDF,
                 "page_no": r["page"], "parse_confidence": 0.5 if r["inferred"] else 1.0,
                 "needs_manual_review": bool(reasons), "review_reason": ";".join(reasons) or None,
-                "raw_source_row": verbatim(r["cells"]),
+                "raw_source_row": verbatim(r["cells"]), "source_tier": "OFFICIAL_GAZETTE", "fiscal_year": "2023-24",
             })
     return list(locations.values()), rows
 

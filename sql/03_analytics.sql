@@ -1,6 +1,6 @@
 -- Milestone 3 analytical views. Safe to re-run: views and macros only, no data.
 
--- Explicit corridor tags, one row per guidance_values row. A tag needs the corridor to be
+-- Explicit corridor tags, one row per v_guidance_current row. A tag needs the corridor to be
 -- named in the English or Kannada cell; nothing is inferred from geography.
 -- raw_village_name and raw_kannada_name are the raw_source_row cells with line breaks joined.
 -- Where the English cell is a known copy of another row (Sl. 823), only the Kannada is read.
@@ -11,7 +11,7 @@ WITH txt AS (
         is_catchall_band,
         CASE WHEN review_reason LIKE '%english_cell_copied%' THEN '' ELSE COALESCE(raw_village_name, '') END AS en,
         COALESCE(raw_kannada_name, '') AS kn
-    FROM guidance_values
+    FROM v_guidance_current
 ), flags AS (
     SELECT
         * EXCLUDE (en, kn),
@@ -55,7 +55,7 @@ FROM flags;
 CREATE OR REPLACE VIEW v_hoskote_village_matrix AS
 WITH g AS (
     SELECT l.hobli, l.village_canonical, g.*, t.corridor_tags, t.highway_unnumbered, t.is_road_band
-    FROM guidance_values g
+    FROM v_guidance_current g
     JOIN v_corridor_tags t USING (gv_id)
     JOIN locations_crosswalk l ON l.location_id = g.location_id
     WHERE g.sro_name = 'Hoskote' AND l.hobli <> 'Kasaba (Town)'
@@ -74,7 +74,7 @@ WITH g AS (
         bool_or(highway_unnumbered)                                                     AS has_unnumbered_highway,
         list_sort(list_distinct(list_filter(
             flatten(list(string_split(COALESCE(review_reason, ''), ';'))),
-            lambda x: x NOT IN ('', 'farmland_unit_pending_pp_1_168'))))                AS review_reasons
+            lambda x: x <> '' AND x NOT LIKE 'farmland_unit_pending%')))                 AS review_reasons
     FROM g
     GROUP BY ALL
 )
@@ -138,7 +138,7 @@ WITH named AS (
         any_value(trim(regexp_replace(g.survey_or_road_band, '[\s(]+$', ''))) AS layout_name,
         list_sort(list(DISTINCT g.land_category))                              AS land_categories,
         max(g.rate_per_sqft) FILTER (g.land_category LIKE 'SITE%')             AS site_rate_sqft
-    FROM guidance_values g
+    FROM v_guidance_current g
     JOIN v_corridor_tags t USING (gv_id)
     JOIN locations_crosswalk l ON l.location_id = g.location_id
     WHERE g.sro_name = 'Hoskote' AND NOT g.is_catchall_band AND NOT t.is_road_band AND NOT t.industrial
@@ -243,5 +243,5 @@ SELECT
     CASE WHEN count(g.gv_id) = 0
          THEN 'Absent in source: the gazette skips Sl. 550-648' END AS source_note
 FROM (SELECT unnest(range(1, 36)) AS ward_no) w
-LEFT JOIN guidance_values g ON g.sro_name = 'Mandya' AND g.ward_or_hobli = 'Ward ' || w.ward_no
+LEFT JOIN v_guidance_current g ON g.sro_name = 'Mandya' AND g.ward_or_hobli = 'Ward ' || w.ward_no
 GROUP BY 1;
