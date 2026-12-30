@@ -91,7 +91,7 @@ def extract() -> list[dict]:
             if not any(cell.values()) or "VILLAGE/LAYOUT/WARD" in text:
                 continue
             heading = WARD.search(text)
-            # Sl. 1703 is a real row with the next block's heading merged into its cell.
+            # Sl. 490 and 1703 are real rows whose cell also covers the next block's heading.
             merged = bool(heading and cell["rate"])
             if heading and not merged:
                 ward, block = heading.groups()
@@ -107,6 +107,7 @@ def extract() -> list[dict]:
                 for name, lines in cell.items():
                     records[-1]["cells"][name] += lines
             if merged:
+                records[-1]["merged"] = True
                 ward, block = heading.groups()
     return records
 

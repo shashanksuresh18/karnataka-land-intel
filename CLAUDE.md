@@ -23,8 +23,8 @@
 
 ## Directory Structure
 - `data/land_intel.duckdb` — single-file database (tables + spatial views)
-- `data/raw/sro_guidance_pdfs/hoskote/` — Hoskote SRO official PDF(s) (`hoskote_2023_24_gazette_p169_241.pdf`)
-- `data/raw/sro_guidance_pdfs/mandya/` — Mandya SRO official PDF(s) (`mandya_2023_24_gazette.pdf`)
+- `data/raw/sro_guidance_pdfs/hoskote/` — Hoskote SRO official PDF(s) (`data/raw/sro_guidance_pdfs/hoskote/Hoskote.pdf`)
+- `data/raw/sro_guidance_pdfs/mandya/` — Mandya SRO official PDF(s) (`data/raw/sro_guidance_pdfs/mandya/Mandya.pdf`)
 - `data/raw/k_rera_parquet/` — downloaded K-RERA Parquet snapshots
 - `data/raw/docs_inbox/` — drop folder for ECs, RTCs, Conversion Orders, 11E sketches, brochures
 - `data/geo/` — GeoJSONs (NH-75, NH-275, STRR, KIADB nodes, lake/rajakaluve buffers)
@@ -66,8 +66,8 @@
 
 ## Jurisdiction-Split Annexure-1 Rules (2023–24 Gazette, eff. 2023-10-01)
 - **Mandya SRO (Rest-of-Karnataka Annexure-1 — excludes Bengaluru Urban, Bengaluru Rural, Ramanagara, Mangaluru City/Taluk, Mulki, Udupi, Mangaluru District):**
+  - **Agricultural land OR converted undeveloped land, `<= 5 guntas` (inclusive)** (Note 1(A), printed p. 3): full applicable site rate OR agri rate converted to per-sqm (whichever is higher). Bands on printed pp. 3-4 were checked against the page images; re-check visually before a real transaction, because the text layer there is garbled.
   - Converted, undeveloped land *inside* municipal / town panchayat limits (CVC Rules 2003, Rule 6(2)(a)):
-    - `<= 5 guntas` (inclusive): full applicable site rate OR agri rate converted to per-sqm (whichever is higher).
     - `> 5 to 7.5 guntas`: `70%` of site rate (or agri/sqm, higher).
     - `> 7.5 to 10 guntas`: `65%` of site rate (or agri/sqm, higher).
     - `> 10 to 20 guntas`: `60%` of site rate (or agri/sqm, higher).
@@ -83,17 +83,22 @@
 - **Hoskote SRO (Bengaluru Rural District):** Uses separate **Bengaluru Rural Annexure-1 rules** (printed pp. 1–168 of the district gazette, pending retrieval/verification). **Do NOT apply Mandya's 5-gunta rule to Hoskote** until Bengaluru Rural Annexure-1 is verified.
 
 ## Known Gazette PDF Scope & Parsing Hazards (Verify Locally Before Ingest)
-- **Mandya (`mandya_2023_24_gazette.pdf`, 247 pages):**
-  - Part-VIA, No. 25, Sept 30, 2023. Notification lists 8 Mandya SROs; inspected pages 1–139 cover Notification, Annexure-1, PWD/amenity tables, and Mandya Municipal Wards 1–16.
-  - **Missing/unverified slices:** Ward 8 (`Sl. 550–648`) appears absent between printed p. 89 (`Sl. 549`) and p. 90 (`Sl. 649`). **Pages 140–247 must be inspected locally** to confirm whether Mandya Rural hoblis (and/or other SROs) are included.
-  - **Encoding switch:** Printed pp. 1–101 use Unicode Kannada; **printed p. 102 onward switches to legacy Nudi/Baraha ASCII font encoding** (e.g., `ªÁqïð £ÀA-12`). Parse from the **English column**, PIDs, and numbers; preserve raw Kannada separately.
-- **Hoskote (`hoskote_2023_24_gazette_p169_241.pdf`, 73 pages):**
-  - Printed pp. 169–241: Hoskote Town (`Sl. 1–215`, pp. 169–177), Kasaba (`216–386`, pp. 177–192), Anugondanahalli (`387–481`, pp. 192–198), Sulibele (`482–644`, pp. 198–209), Nandagudi (`645–809`, pp. 209–220), Jadigenahalli (`810–991`, pp. 220–234), statewide Annexure-3 (`pp. 235–241`).
+- **Mandya (`data/raw/sro_guidance_pdfs/mandya/Mandya.pdf`, 247 PDF pages = printed pp. 1–248):**
+  - Printed p. 7 is missing. From PDF p. 7 onward, printed = PDF + 1.
+  - Part-VIA, No. 25, Sept 30, 2023. The notification lists 8 Mandya SROs, but the file covers only the Notification, Annexure-1, PWD/amenity tables, and **Mandya Municipal Wards 1–7 and 9–35 (`Sl. 1–1783`)**. **NO Mandya rural hoblis and NO other 7 SROs.**
+  - Ward 8 (`Sl. 550–648`) is skipped in the gazette itself: on PDF p. 89 (printed p. 90), Ward 9 `Sl. 649` directly follows `Sl. 549`.
+  - **Encoding:** Printed pp. 1–13 have a garbled Unicode text layer (Thai/Malayalam glyphs); verify visually or by OCR before relying on clauses. ALL ward pages, printed p. 14 onward, use legacy font encoding: parse the English column, PIDs and numeric rates only, and keep raw Kannada verbatim.
+  - **Serial defects:** a second `335` is printed for `345`; `1535` is missing; `763` and `1697` each appear twice for different roads; `745` is a ward heading with a serial number.
+  - **Wrapped rates:** PDF pp. 209–221 have a narrow rate column that splits rates over two lines (`120` + `00` = 12000, `1800` + `0` = 18000).
+  - **Misaligned cells:** `Sl. 1481`'s cell also covers the PIDs and rate of `Sl. 1480` (PDF p. 204). The cells of `Sl. 490` (PDF p. 81) and `Sl. 1703` (PDF p. 235) also cover the next block's heading.
+- **Hoskote (`data/raw/sro_guidance_pdfs/hoskote/Hoskote.pdf`, 73 PDF pages = printed pp. 169–241, printed = PDF + 168):**
+  - Serials are clean: Hoskote Town (`Sl. 1–215`, pp. 169–177) and Rural (`Sl. 216–991`): Kasaba (`216–386`, pp. 177–192), Anugondanahalli (`387–481`, pp. 192–198), Sulibele (`482–644`, pp. 198–209), Nandagudi (`645–809`, pp. 209–220), Jadigenahalli (`810–991`, pp. 220–234). Statewide Annexure-3 (`pp. 235–241`) is not parsed.
   - **Missing slice:** Printed pp. 1–168 (Notification + Bengaluru Rural Annexure-1) not in this file.
-  - **Header/unit check:** Printed p. 177 text extraction drops the dry-land (`ಖುಷ್ಕಿ`) column header and unit label (agri values appear in Lakhs/acre, site rates in Rs/sqm). **Visually verify p. 177 before locking parser units.**
+  - **Columns:** `dry, wet, garden, gramatana_site, approved_site, apartment, villa_plot`. The dry-land header (`ಖುಷ್ಕಿ`, legacy `RÄ¶Ì`) is present on printed p. 177.
+  - **Units:** NOT printed on any rural page. Farmland columns are parsed provisionally as **Rs lakh/acre** (`needs_manual_review = TRUE`, `review_reason = 'farmland_unit_pending_pp_1_168'`). Site columns are read as Rs/sqm, as printed on p. 169 for the Town table.
   - **Gazette-level defects (do NOT auto-"fix" silently):** Normalize legacy range token `jAzÀ` (`ರಿಂದ` → `to`) and strip stray non-Kannada glyphs (e.g., Telugu `ಮೊఖ్య`) only into cleaned fields while keeping raw text verbatim. Flag `needs_manual_review = TRUE` with `review_reason` on:
-    - Row 823 (`Alagondanahalli` has Attivatta NH-4 survey numbers copy-pasted from Row 822).
-    - Inverted/anomalous agri rates (`dry > wet` or `wet > garden`, or Main Rd < base): Sl. 332, 611, 659/660, 696, 741/742, 839.
+    - Row 823: `Alagondanahalli`'s base row (per its Kannada cell), but the whole English cell, name and survey numbers, is copied from Row 822 (Attivatta NH-4).
+    - Inverted/anomalous agri rates (`dry > wet` or `wet > garden`, or Main Rd < base): inverted `332, 611, 696, 817, 839`; road below village base `660, 731, 740`. (`741/742` are normal; the drop is `739/740`.)
     - Duplicate road bands for the same village: Sl. 217/218, 297/298, 350/351, 385/386, 674/675, 757/758, 815/816, 911/912.
     - Preserve verbatim gazette spellings (e.g., `Edipise Apartment`, `Forestight Encleve`) as aliases.
     - Known cross-hobli duplicate village names (e.g., `Bisanahalli`: Nandagudi Sl. 717 vs. Jadigenahalli Sl. 927; plus `Muthsandra`, `Shivanapura`, `Tharabahalli`, `Gullakayipura`, `Doddadenahalli`, etc.).

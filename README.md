@@ -56,11 +56,34 @@ Normalization (case-insensitive; everything else is only trimmed):
 - District: `Bangalore Rural`, `Bengaluru North`, `Bangalore North` -> `Bengaluru Rural`; `Bangalore Urban` -> `Bengaluru Urban`
 - Taluk: `Hosakote` -> `Hoskote`. The `Bengaluru North` taluk is not changed.
 
+## Load and verify guidance values
+
+```powershell
+.venv\Scripts\python pipelines\03_parse_hoskote_gv.py
+.venv\Scripts\python pipelines\04_parse_mandya_municipal_gv.py
+.venv\Scripts\python pipelines\05_verify_gv.py
+```
+
+Both parsers can be re-run safely. Each replaces its own SRO's rows and never overwrites existing
+`locations_crosswalk` rows. They stop with an error if a page does not match the expected layout.
+`gazette.py` (table reading) and `landdb.py` (database access) are shared helpers.
+
+- One `guidance_values` row is one rate cell. A Hoskote village row gives up to seven.
+- Filter on `needs_manual_review` and `review_reason` before using a rate.
+- **All Hoskote farmland rates are provisional:** the gazette pages do not print the unit (assumed Rs lakh per acre).
+- `page_no` is the PDF page. `raw_source_row` holds the cells as extracted.
+- For apartments, the rate is per area of super built-up space, so `rate_per_acre` is not a land price.
+  Use `v_guidance_land` for land only.
+- Mandya coverage is the city wards only. The gazette file has no Mandya rural rates.
+
 ## Other tables and views
 
-Created empty: `locations_crosswalk`, `guidance_values`, `registered_transactions`, `asking_prices`,
-`ground_truth_notes`, `infra_catalysts`. Full definitions are in `sql/01_schema.sql`.
+Empty so far: `registered_transactions`, `asking_prices`, `ground_truth_notes`, `infra_catalysts`.
+Full definitions are in `sql/01_schema.sql`.
 
-- `v_closing_cost_rates`: rates effective 2025-08-31 (7.60% urban, 7.65% Gram Panchayat)
+- `v_guidance_land`: priced land rows, without apartments and villas
+- `v_closing_cost_rates`: rates effective 2025-08-31 (7.60% urban or municipal, 7.65% Gram Panchayat)
 - `closing_cost(declared, guidance, jurisdiction)`: `SELECT * FROM closing_cost(5000000, 6000000, 'URBAN')`
-- `v_transaction_closing_cost`: minimum cost per transaction, on declared value only, plus the 12.5-gunta flag
+- `v_annexure1_bands` and `annexure1_mandya(...)`: Mandya area bands and uplifts from the gazette's Annexure-1
+- `v_transaction_closing_cost`: minimum cost per transaction, on declared value only, plus the Annexure-1 rule status.
+  Hoskote rules are pending, so parcels up to 12.5 guntas only get a `needs_annexure1_check` flag.
