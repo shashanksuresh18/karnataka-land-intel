@@ -117,7 +117,7 @@ streamlit run app.py
 ```
 
 Opens at http://localhost:8501; Ctrl+C stops it. Reachable from this computer only, and read-only on the database.
-Tabs: Hoskote screener, asking vs. guidance, parcel lookup, catalysts and data gaps.
+Tabs: screener (Hoskote or Mandya), asking vs. guidance, parcel lookup, catalysts and data gaps.
 You can run the loaders while it is open. Results are cached for 60 seconds; **Refresh Data** clears them at once.
 
 ## Other tables and views
@@ -133,6 +133,9 @@ Full definitions are in `sql/01_schema.sql`.
 - `v_hoskote_plotted_rera_match`: the same without apartments; Mixed Development is marked in `rera_land_basis`
 - `v_asking_vs_guidance`: farmland asking prices as multiples of village dry rates, base and best road
 - `v_mandya_ward_summary`: rates per ward
+- `v_mandya_ward_matrix`: the same in Rs/sqm and Rs/sqft, with K-RERA name matches and *estimated* commercial rates
+  (site rate plus the Annexure-1 uplift: the gazette prints no commercial rate)
+- `v_mandya_asking_vs_guidance`: Mandya plot asking prices against ward site rates; empty until prices are loaded
 - `v_guidance_current`: rows of the latest official gazette
 - `v_hoskote_gv_velocity`: change per village from 2017-18 to 2023-24, against its hobli median
 - `v_hoskote_hobli_velocity`: the same, summarized per hobli

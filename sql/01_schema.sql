@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS infra_catalysts (
     taluk          VARCHAR,
     name           VARCHAR,
     category       VARCHAR,
-    status         VARCHAR CHECK (status IN ('ANNOUNCED', 'APPROVED', 'FUNDED_ACQUIRED', 'UNDER_CONSTRUCTION', 'COMPLETED')),
+    status         VARCHAR CHECK (status IN ('ANNOUNCED', 'APPROVED', 'FUNDED_ACQUIRED', 'UNDER_CONSTRUCTION', 'COMPLETED', 'STALLED')),
     source_url     VARCHAR,
     verified_date  DATE,
     notes          VARCHAR

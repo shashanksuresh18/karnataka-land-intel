@@ -54,7 +54,7 @@ at least 5 registered or asking prices for the same village and category. Otherw
 - Dates: `YYYY-MM-DD`
 - `listing_date` (asking prices): the day the seller posted the listing. Leave it empty if unknown, never guess;
   `captured_date` is then used for its age. Asking prices older than 180 days are marked `STALE`.
-- `status` (catalysts): `ANNOUNCED`, `APPROVED`, `FUNDED_ACQUIRED`, `UNDER_CONSTRUCTION` or `COMPLETED`
+- `status` (catalysts): `ANNOUNCED`, `APPROVED`, `FUNDED_ACQUIRED`, `UNDER_CONSTRUCTION`, `COMPLETED` or `STALLED`
 - `approval_claimed` is what the seller says. It never counts as a verified approval.
 
 Leave unknown cells empty. Rows with an invalid value are skipped and listed with their line number.

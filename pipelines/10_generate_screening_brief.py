@@ -75,11 +75,16 @@ def plotted_matches(con) -> list[dict]:
         ORDER BY hobli, village_canonical, project_name, rera_id""")
 
 
+def risk_hoblis_of(items: list[dict]) -> set[str]:
+    """The hoblis of catalysts whose notes carry an acquisition risk."""
+    return {h.strip() for c in items if "ACQUISITION RISK" in (c["notes"] or "")
+            for h in (c["hobli_list"] or "").split(";") if h.strip()}
+
+
 def catalyst_rows(con) -> tuple[list[dict], set[str]]:
-    """Hoskote catalysts, and the hoblis whose notes carry an acquisition risk."""
+    """Hoskote catalysts, and their hoblis with an acquisition risk."""
     infra = rows(con, "SELECT * FROM infra_catalysts WHERE taluk = 'Hoskote' ORDER BY status, name")
-    return infra, {h.strip() for c in infra if "ACQUISITION RISK" in (c["notes"] or "")
-                   for h in (c["hobli_list"] or "").split(";") if h.strip()}
+    return infra, risk_hoblis_of(infra)
 
 
 def asking_rows(con, today: date) -> list[dict]:
