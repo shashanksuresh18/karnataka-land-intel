@@ -68,6 +68,20 @@ def load_asking() -> pd.DataFrame:
 
 
 @st.cache_data(ttl=60)
+def load_mandya_asking() -> pd.DataFrame:
+    with database() as con:
+        df = frame(brief.rows(con, """
+            SELECT * FROM v_mandya_asking_vs_guidance
+            ORDER BY ask_to_median_multiple NULLS LAST, listing_id"""))
+    if len(df):
+        df["is_outlier"] = [{True: "yes", False: "no"}.get(v, "not tested") for v in df["is_outlier"]]
+        df["ward"] = [str(int(w)) if pd.notna(w) else "NO WARD MATCH" for w in df["ward_no"]]
+        for column in ("survey_or_project", "notes", "source"):
+            df[column] = df[column].fillna("")
+    return df
+
+
+@st.cache_data(ttl=60)
 def load_catalysts() -> pd.DataFrame:
     with database() as con:
         rows = brief.rows(con, "SELECT * FROM infra_catalysts ORDER BY status, name")
@@ -231,6 +245,50 @@ def hoskote_screener() -> None:
 
 
 def asking_tab() -> None:
+    area = st.radio("Area", ["Hoskote (Farmland)", "Mandya (Urban Plots)"], horizontal=True, key="ask_area")
+    if area == "Mandya (Urban Plots)":
+        mandya_asking()
+    else:
+        hoskote_asking()
+
+
+def mandya_asking() -> None:
+    df = load_mandya_asking()
+    if df.empty:
+        st.info("No Mandya plot asking prices loaded.")
+        return
+    left, right = st.columns(2)
+    stale = left.toggle(f"Show STALE (over {STALE_DAYS} days)", value=True, key="ask_mnd_stale")
+    outliers = right.toggle("Show outliers", value=True, key="ask_mnd_outliers")
+    total = len(df)
+    if not stale:
+        df = df[df["age_status"] != "STALE"]
+    if not outliers:
+        df = df[df["is_outlier"] != "yes"]
+    multiples = df.loc[df["is_outlier"] != "yes", "ask_to_median_multiple"].astype(float)
+    cells = st.columns(5)
+    cells[0].metric("Listings shown", f"{len(df)} of {total}")
+    cells[1].metric("With a ward", int(df["ward_no"].notna().sum()))
+    cells[2].metric("STALE", int((df["age_status"] == "STALE").sum()))
+    cells[3].metric("Age unknown", int((df["age_status"] == "AGE UNKNOWN").sum()))
+    middle = multiples.median()
+    cells[4].metric(f"Median ask / ward median (n={multiples.count()}, no outliers)",
+                    "NULL" if pd.isna(middle) else f"{middle:.1f}x")
+    st.warning("Confidence: LOW for every row. Asking prices are a ceiling and guidance is a floor: a low multiple is "
+               "a lead to check, not a bargain. Rates are for the whole ward, not the plot's own road.")
+    show(df, {"ward": "Ward", "place": "Place", "survey_or_project": "Project or PID", "land_category": "Category",
+              "area_sqft": "Sq ft", "asking_price_inr": "Ask Rs", "ask_sqft": "Ask Rs/sqft",
+              "min_site_sqft": "Ward min Rs/sqft", "median_site_sqft": "Ward median Rs/sqft",
+              "max_site_sqft": "Ward max Rs/sqft", "ask_to_median_multiple": "Ask / median",
+              "ask_to_max_multiple": "Ask / max", "listing_date": "Posted", "age_days": "Age (days)",
+              "age_status": "Status", "is_outlier": "Outlier", "source": "Source", "notes": "Notes",
+              "listing_id": "Listing"}, digits=2,
+         style=lambda r: RED if r["is_outlier"] == "yes" else AMBER if r["age_status"] == "STALE" else "")
+    st.caption("Lowest multiple first. Red: outlier. Amber: STALE. AGE UNKNOWN: no posting date, so age counts from "
+               "the capture date. NO WARD MATCH: the locality could not be tied to one ward, so it has no multiple.")
+
+
+def hoskote_asking() -> None:
     df = load_asking()
     if df.empty:
         st.info("No farmland asking prices loaded.")
